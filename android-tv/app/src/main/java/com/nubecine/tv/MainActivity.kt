@@ -22,6 +22,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -50,6 +51,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AdBlock.init(this) // bloqueador de anuncios (lista que se renueva sola cada semana)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (isTv) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.decorView.setBackgroundColor(Color.parseColor("#0A0C10"))
@@ -132,6 +134,12 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
                 // Solo se navega dentro del propio servidor: la publicidad no puede llevarse la app a otra web
                 return req.isForMainFrame && req.url.host != home.host
+            }
+
+            // Bloqueador de anuncios: lo que venga de servidores de publicidad no se carga
+            // (también dentro de los reproductores de otros servicios)
+            override fun shouldInterceptRequest(v: WebView, req: WebResourceRequest): WebResourceResponse? {
+                return if (AdBlock.isAd(req.url.host, home.host)) AdBlock.empty() else null
             }
 
             override fun onReceivedError(v: WebView, req: WebResourceRequest, err: WebResourceError) {
