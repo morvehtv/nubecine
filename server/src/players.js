@@ -35,6 +35,8 @@ function cleanPlayers(list) {
     const m = url.match(/<iframe[^>]*\ssrc=["']([^"']+)["']/i) || url.match(/<iframe[^>]*\ssrc=([^\s>"']+)/i); // también vale pegar el código <iframe> entero
     if (m) url = m[1];
     if (url.startsWith('//')) url = 'https:' + url;
+    // Enlace pegado sin «https://» (p. ej. «bysekoze.com/d/xxxx» o «www.sitio.com/e/yyy»)
+    else if (!/^[a-z][\w+.-]*:/i.test(url) && /^[\w-]+(\.[\w-]+)+(\/|$)/.test(url)) url = 'https://' + url;
     let u; try { u = new URL(url); } catch { continue; }
     if (!/^https?:$/.test(u.protocol)) continue;
     const name = String((p && p.name) || '').trim().slice(0, 40) || u.hostname.replace(/^www\./, '');
