@@ -307,7 +307,12 @@ class PlayerActivity : Activity() {
         }
     } catch (_: Exception) { null }
 
-    private fun isDirect(u: String) = Regex("\\.(m3u8|mp4|mkv|webm|mov|ts)(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(u)
+    // Enlace directo a un archivo de vídeo (no la página de un reproductor como streamtape.com/e/…/peli.mp4)
+    private fun isDirect(u: String): Boolean {
+        val uri = Uri.parse(u); val path = uri.path ?: ""
+        if (Regex("^/(e|v|embed|d|f|watch|play)/", RegexOption.IGNORE_CASE).containsMatchIn(path)) return false
+        return Regex("\\.(m3u8|mp4|mkv|webm|mov)$", RegexOption.IGNORE_CASE).containsMatchIn(path)
+    }
 
     private fun load(i: Int) {
         val p = players.getOrNull(i) ?: return

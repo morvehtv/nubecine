@@ -16,7 +16,7 @@ import java.net.URL
 object AdBlock {
     // Lista básica (redes de publicidad, ventanas emergentes y anuncios de vídeo)
     private val builtIn = setOf(
-        "acscdn.com", "smockeddesmoid.qpon", "gettermutchesspins.cyou", "c2eqhi2xgrtyubzvvpw6b4w.cfd", "crittereasilyhangover.com", "displayvertising.com", "adsco.re", "llvpn.com", "usrpubtrck.com", "rapidadexchange.com", "chaldeedaws.com", "zymicweanie.com", "pigyardocrea.cyou",
+        "acscdn.com", "pictunoctette.com", "adforcast.com", "zimpolo.com", "smockeddesmoid.qpon", "gettermutchesspins.cyou", "c2eqhi2xgrtyubzvvpw6b4w.cfd", "crittereasilyhangover.com", "displayvertising.com", "adsco.re", "llvpn.com", "usrpubtrck.com", "rapidadexchange.com", "chaldeedaws.com", "zymicweanie.com", "pigyardocrea.cyou",
         "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
         "pagead2.googlesyndication.com", "imasdk.googleapis.com", "2mdn.net", "googletagservices.com",
         "googletagmanager.com", "google-analytics.com", "adnxs.com", "adsrvr.org", "rubiconproject.com",
@@ -37,7 +37,7 @@ object AdBlock {
     // Dominios de publicidad "desechables" (cambian cada pocos días): terminaciones típicas
     private val adTlds = setOf("cfd", "qpon", "cyou", "sbs", "bond", "autos", "beauty", "boats", "hair", "makeup", "quest")
     // Direcciones típicas de anuncios de vídeo y ventanas emergentes
-    private val adPath = Regex("(/pop(under)?[\\w.-]*\\.js|/dnsads|/vast[/?._-]|/vmap[/?._-]|ovpaid|preroll|adsbygoogle|/ads?\\.js|/adserver|/afallback)", RegexOption.IGNORE_CASE)
+    private val adPath = Regex("(/pop(under)?[\\w.-]*\\.js|/dnsads|/vast[/?._-]|/vmap[/?._-]|ovpaid|preroll|prebid|adsbygoogle|/ads?\\.js|/adserver|/afallback)", RegexOption.IGNORE_CASE)
     private val media = Regex("\\.(m3u8|mp4|m4s|ts|mkv|webm|vtt|srt|key)(\\?|$)", RegexOption.IGNORE_CASE)
     @Volatile private var hosts: Set<String> = builtIn
     /** Modo VIP: con él activado se bloquea toda la publicidad (se guarda en el aparato) */
