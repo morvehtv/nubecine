@@ -30,7 +30,7 @@ function cleanPlayers(list) {
   const out = [];
   for (const p of Array.isArray(list) ? list : []) {
     let url = String((p && p.url) || '').trim();
-    const m = url.match(/<iframe[^>]*\ssrc=["']([^"']+)["']/i); // también vale pegar el código <iframe> entero
+    const m = url.match(/<iframe[^>]*\ssrc=["']([^"']+)["']/i) || url.match(/<iframe[^>]*\ssrc=([^\s>"']+)/i); // también vale pegar el código <iframe> entero
     if (m) url = m[1];
     if (url.startsWith('//')) url = 'https:' + url;
     let u; try { u = new URL(url); } catch { continue; }

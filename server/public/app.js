@@ -1132,7 +1132,7 @@ function confirmDialog(text, okLabel = 'Confirmar') {
 async function renderAdminPlayers(body, params) {
   const titles = await api('/api/admin/titles');
   body.innerHTML = `<div class="panel"><h3>Añadir contenido</h3>
-      <p>Busca la película o serie en TMDB (carátula, sinopsis y géneros salen solos) y pega los enlaces de sus reproductores.</p>
+      <p>Busca la película o serie en TMDB (carátula, sinopsis y géneros salen solos) y pega los códigos iframe de sus reproductores.</p>
       <button class="btn primary focusable" id="add-title">+ Añadir película o serie</button></div>
     <div class="panel"><h3>Títulos (${titles.length})</h3>
     ${titles.length ? `<div style="overflow-x:auto"><table class="table"><thead><tr><th></th><th>Título</th><th>Sección</th><th>Año</th><th></th></tr></thead><tbody>
@@ -1151,7 +1151,7 @@ async function renderAdminPlayers(body, params) {
   if (params.get('edit')) { try { titleEditor(await api('/api/admin/manual/' + params.get('edit'))); } catch {} }
 }
 // Texto de enlaces: «Nombre | https://…» o solo el enlace. En series: «1x01 https://…» (varias líneas = varios servidores)
-const playerLine = (txt) => { const i = txt.lastIndexOf('|'); return i > 0 ? { name: txt.slice(0, i).trim(), url: txt.slice(i + 1).trim() } : { name: '', url: txt.trim() }; };
+const playerLine = (txt) => { const cut = txt.search(/<iframe|https?:\/\//i); const head = cut > 0 ? txt.slice(0, cut) : ''; const i = head.lastIndexOf('|'); return i >= 0 ? { name: head.slice(0, i).trim(), url: txt.slice(i + 1).trim() } : { name: '', url: txt.trim() }; };
 const playerText = (p) => (p.name ? `${p.name} | ${p.url}` : p.url);
 function titleEditor(t) {
   const edit = !!t; t = t || { type: 'movie', meta: {} };
@@ -1171,10 +1171,10 @@ function titleEditor(t) {
     <div class="field"><label>Sinopsis</label><textarea class="input focusable" name="overview" rows="3">${esc(m.overview || '')}</textarea></div>
     <div class="two"><div class="field"><label>Póster (https)</label><input class="input focusable" name="posterUrl" value="${esc(m.posterUrl || '')}"></div>
     <div class="field"><label>Fondo (https)</label><input class="input focusable" name="backdropUrl" value="${esc(m.backdropUrl || '')}"></div></div>
-    <div class="field" id="f-movie"><label>Reproductores (uno por línea: «Servidor | enlace» o solo el enlace)</label>
-      <textarea class="input focusable" name="players" rows="3" placeholder="Voe | https://voe.sx/e/xxxx&#10;https://otro-servidor.com/embed/yyyy">${esc(t.type === 'movie' ? (t.players || []).map(playerText).join('\n') : '')}</textarea></div>
-    <div class="field" id="f-series"><label>Episodios (uno por línea: «1x01 enlace» o «1x01 Servidor | enlace»; repite la línea para más servidores)</label>
-      <textarea class="input focusable" name="episodes" rows="8" placeholder="1x01 https://voe.sx/e/aaaa&#10;1x01 Otro | https://servidor.com/embed/bbbb&#10;1x02 https://voe.sx/e/cccc">${esc(epText)}</textarea>
+    <div class="field" id="f-movie"><label>Códigos iframe de los reproductores (uno por servidor; opcional «Nombre | » delante)</label>
+      <textarea class="input focusable" name="players" rows="4" placeholder="&lt;iframe src=&quot;https://lplaygo.com/e/xxxx&quot; …&gt;&lt;/iframe&gt;&#10;Byse | &lt;iframe src=&quot;https://bysekoze.com/e/yyyy&quot; …&gt;&lt;/iframe&gt;">${esc(t.type === 'movie' ? (t.players || []).map(playerText).join('\n') : '')}</textarea></div>
+    <div class="field" id="f-series"><label>Episodios: «1x01» y el código iframe (repite el episodio para más servidores)</label>
+      <textarea class="input focusable" name="episodes" rows="8" placeholder="1x01 &lt;iframe src=&quot;https://lplaygo.com/e/aaaa&quot; …&gt;&lt;/iframe&gt;&#10;1x01 Byse | &lt;iframe src=&quot;https://bysekoze.com/e/bbbb&quot; …&gt;&lt;/iframe&gt;&#10;1x02 &lt;iframe src=&quot;https://lplaygo.com/e/cccc&quot; …&gt;&lt;/iframe&gt;">${esc(epText)}</textarea>
       <div class="hint" id="seasons-hint"></div></div>
     <input type="hidden" name="tmdbId" value="${esc(t.tmdbId || '')}">
     <div class="error" id="terr"></div>
@@ -1218,7 +1218,9 @@ function titleEditor(t) {
     e.preventDefault();
     const err = d.querySelector('#terr'); err.textContent = '';
     const v = Object.fromEntries(new FormData(f));
-    const lines = (txt) => String(txt || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    // Los códigos <iframe> pegados en varias líneas se juntan en una
+    const lines = (txt) => String(txt || '').replace(/<iframe[\s\S]*?(<\/iframe>|>)/gi, (m) => m.replace(/\s*\n\s*/g, ' '))
+      .split('\n').map((x) => x.trim()).filter(Boolean);
     const body = { id: edit ? t.id : undefined, type: v.type, section: v.section, title: v.title, year: v.year, rating: v.rating, genres: v.genres, overview: v.overview, posterUrl: v.posterUrl, backdropUrl: v.backdropUrl, tmdbId: v.tmdbId || null };
     if (v.type === 'movie') body.players = lines(v.players).map(playerLine);
     else {
