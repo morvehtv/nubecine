@@ -111,6 +111,7 @@ const val CONTROL_JS = """
   }
   function act(m){
     var v = video();
+    try { if (window.NubePlayer && NubePlayer.log) NubePlayer.log(location.host + ' ' + m + ' video=' + !!v + (v ? ' paused=' + v.paused + ' rs=' + v.readyState : '') + ' videos=' + document.getElementsByTagName('video').length + ' iframes=' + document.getElementsByTagName('iframe').length); } catch (e) {}
     if (!v) { fwd(m); return; }
     try {
       if (m === '__nb_toggle') { if (v.paused || v.ended) { var p = v.play(); if (p && p.catch) p.catch(function(){}); } else v.pause(); }

@@ -167,6 +167,7 @@ class PlayerActivity : Activity() {
         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
         view.addJavascriptInterface(object {
             @android.webkit.JavascriptInterface fun tap() = runOnUiThread { tapCenter() }
+            @android.webkit.JavascriptInterface fun log(m: String) = diag("js: $m")
         }, "NubePlayer")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
@@ -257,12 +258,16 @@ class PlayerActivity : Activity() {
     private fun control(cmd: String) {
         val w = web
         if (w == null || !scripts) { if (cmd == "__nb_toggle") tapCenter(); return }
-        w.evaluateJavascript("window.__nbAct ? (window.__nbAct('$cmd'), '1') : '0'") { r -> if (r != "\"1\"" && cmd == "__nb_toggle") tapCenter() }
+        w.evaluateJavascript("window.__nbAct ? (window.__nbAct('$cmd'), '1') : '0'") { r ->
+            diag("control $cmd -> $r")
+            if (r != "\"1\"" && cmd == "__nb_toggle") tapCenter()
+        }
     }
 
     /** "Toque" en el centro: pulsa el ▶ de los reproductores de otros servicios */
     private fun tapCenter() {
         val target: View = customView ?: web ?: return
+        diag("tapCenter on ${target.javaClass.simpleName} ${target.width}x${target.height}")
         val x = target.width / 2f; val y = target.height / 2f
         val t = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
@@ -277,8 +282,17 @@ class PlayerActivity : Activity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    // Diagnóstico temporal: las primeras teclas del mando se mandan al servidor para ver qué llega
+    private var diagLeft = 12
+    private fun diag(msg: String) {
+        if (diagLeft-- <= 0) return
+        val text = "DIAG v${BuildConfig.VERSION_NAME} ${android.os.Build.MODEL}: $msg"
+        Api.run({ Api.postJson("/api/app-log", JSONObject().put("text", text)) }, {})
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val up = event.action == KeyEvent.ACTION_UP
+        if (up) diag("key=${event.keyCode} (${KeyEvent.keyCodeToString(event.keyCode)}) bars=$barsOn inBars=${topBar.hasFocus() || bottomBar.hasFocus()} scripts=$scripts custom=${customView != null} focus=${currentFocus?.javaClass?.simpleName}")
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (up) {
                 when {
@@ -301,7 +315,7 @@ class PlayerActivity : Activity() {
             if (!inBars) {
                 // Barra a la vista pero sin ningún botón marcado: OK es Play/Pausa y las flechas entran en la barra
                 when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_SELECT -> {
                         if (up) { setBars(false); control("__nb_toggle") }; return true
                     }
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
@@ -314,7 +328,7 @@ class PlayerActivity : Activity() {
             return super.dispatchKeyEvent(event)
         }
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_SELECT -> {
                 if (up) control("__nb_toggle"); return true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> { if (up) control("__nb_seek:10"); return true }
