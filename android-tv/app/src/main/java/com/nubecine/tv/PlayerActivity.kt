@@ -121,7 +121,12 @@ class PlayerActivity : Activity() {
                 }.build().toString()
             }
         }
-        if (players.isEmpty()) { titleView.text = "$title — aún no tiene reproductor"; return }
+        if (players.isEmpty()) {
+            titleView.text = title
+            subView.text = "Este título aún no tiene servidores. Añádelos en el Admin de la web."
+            Toast.makeText(this, "«$title» aún no tiene servidores", Toast.LENGTH_LONG).show()
+            return
+        }
         // Siempre se empieza por un servidor en castellano (nunca «Latino»)
         val cast = Regex("castellano|espa[ñn]ol|españa|\\bes\\b|\\bcast\\b|\\besp\\b", RegexOption.IGNORE_CASE)
         val notCast = Regex("latin|\\blat\\b|mx|sub", RegexOption.IGNORE_CASE)
@@ -253,6 +258,7 @@ class PlayerActivity : Activity() {
 <script>addEventListener('message',function(e){var d=e.data;try{if(d&&d.type==='mm:time'&&window.NubePlayer)NubePlayer.time(+d.currentTime||0,+d.duration||0);else if(d==='mm:ended'&&window.NubePlayer)NubePlayer.ended();}catch(x){}});</script></body></html>"""
         // Se carga "desde" la web del servidor, para que los reproductores vean la misma procedencia que en la web
         web?.loadDataWithBaseURL(Api.base + "/", html, "text/html", "utf-8", null)
+        loadedAt = SystemClock.uptimeMillis()
         handler.removeCallbacksAndMessages(AUTO); scheduleAutoPlay()
     }
 
@@ -274,7 +280,10 @@ class PlayerActivity : Activity() {
     }
 
     /** Play/Pausa o avanzar/retroceder en el vídeo del reproductor (si no se puede, se toca el centro) */
-    private fun control(cmd: String) {
+    private var loadedAt = 0L
+    private fun control(cmd0: String) {
+        // Los primeros 15 s el vídeo aún está arrancando solo: OK solo puede darle a Play, nunca pausarlo
+        val cmd = if (cmd0 == "__nb_toggle" && SystemClock.uptimeMillis() - loadedAt < 15000) "__nb_play" else cmd0
         val w = web
         if (w == null || !scripts) { if (cmd == "__nb_toggle") tapCenter(); return }
         w.evaluateJavascript("window.__nbAct ? (window.__nbAct('$cmd'), '1') : '0'") { r ->
