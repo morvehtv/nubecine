@@ -1173,7 +1173,7 @@ function titleEditor(t) {
     <div class="field"><label>Fondo (https)</label><input class="input focusable" name="backdropUrl" value="${esc(m.backdropUrl || '')}"></div></div>
     <div class="field" id="f-movie"><label>Códigos iframe de los reproductores (uno por servidor; opcional «Nombre | » delante)</label>
       <textarea class="input focusable" name="players" rows="4" placeholder="&lt;iframe src=&quot;https://lplaygo.com/e/xxxx&quot; …&gt;&lt;/iframe&gt;&#10;Byse | &lt;iframe src=&quot;https://bysekoze.com/e/yyyy&quot; …&gt;&lt;/iframe&gt;">${esc(t.type === 'movie' ? (t.players || []).map(playerText).join('\n') : '')}</textarea></div>
-    <div class="field" id="f-series"><label>Episodios: «1x01» y el código iframe (repite el episodio para más servidores)</label>
+    <div class="field" id="f-series"><label>Episodios: «1x01» y el código iframe (repite el episodio para más servidores). Si el enlace es del tipo …/tv/ID/1/1, basta con uno: se crean todos los episodios.</label>
       <textarea class="input focusable" name="episodes" rows="8" placeholder="1x01 &lt;iframe src=&quot;https://lplaygo.com/e/aaaa&quot; …&gt;&lt;/iframe&gt;&#10;1x01 Byse | &lt;iframe src=&quot;https://bysekoze.com/e/bbbb&quot; …&gt;&lt;/iframe&gt;&#10;1x02 &lt;iframe src=&quot;https://lplaygo.com/e/cccc&quot; …&gt;&lt;/iframe&gt;">${esc(epText)}</textarea>
       <div class="hint" id="seasons-hint"></div></div>
     <input type="hidden" name="tmdbId" value="${esc(t.tmdbId || '')}">
@@ -1225,14 +1225,23 @@ function titleEditor(t) {
     if (v.type === 'movie') body.players = lines(v.players).map(playerLine);
     else {
       const map = new Map(); const bad = [];
+      const add = (se, ep, pl) => { const k = `${se}x${ep}`; if (!map.has(k)) map.set(k, { season: se, episode: ep, players: [] }); map.get(k).players.push(pl); };
+      // Enlaces "plantilla" tipo …/tv/ID/TEMPORADA/EPISODIO: con uno solo se crean todos los episodios (según TMDB)
+      const srcOf = (txt) => { const m = txt.match(/src=["']?([^"'\s>]+)/i); return m ? m[1] : txt.trim(); };
+      const TPL = /(\/(?:tv|serie|series|show)\/[\w-]+\/)(\d+)\/(\d+)(?=[\/?#]|$)/i;
+      const QSE = /([?&](?:s|season|temporada)=)(\d+)(.*?[?&](?:e|ep|episode|episodio)=)(\d+)/i;
       for (const l of lines(v.episodes)) {
         const mm = l.match(/^(\d+)\s*[xX×]\s*(\d+)\s+(.+)$/);
-        if (!mm) { bad.push(l); continue; }
-        const k = `${+mm[1]}x${+mm[2]}`;
-        if (!map.has(k)) map.set(k, { season: +mm[1], episode: +mm[2], players: [] });
-        map.get(k).players.push(playerLine(mm[3]));
+        if (mm) { add(+mm[1], +mm[2], playerLine(mm[3])); continue; }
+        const pl = playerLine(l); const src = srcOf(pl.url);
+        const tpl = src.match(TPL) ? 'path' : src.match(QSE) ? 'query' : '';
+        if (!tpl) { bad.push(l); continue; }
+        if (!seasonsInfo && body.tmdbId) { try { seasonsInfo = (await api('/api/admin/tmdb/tv/' + body.tmdbId)).seasons; } catch {} }
+        const make = (se, ep) => ({ name: pl.name, url: tpl === 'path' ? src.replace(TPL, `$1${se}/${ep}`) : src.replace(QSE, `$1${se}$3${ep}`) });
+        if (seasonsInfo && seasonsInfo.length) for (const sn of seasonsInfo) for (let ep = 1; ep <= sn.episodes; ep++) add(sn.season, ep, make(sn.season, ep));
+        else { const m2 = src.match(TPL) || src.match(QSE); add(+m2[2], +m2[tpl === 'path' ? 3 : 4], make(+m2[2], +m2[tpl === 'path' ? 3 : 4])); }
       }
-      if (bad.length) { err.textContent = 'Estas líneas no tienen el formato «1x01 enlace»: ' + bad.slice(0, 3).join(' · '); return; }
+      if (bad.length) { err.textContent = 'No sé a qué episodio va: pon «1x01» delante de cada código (temporada x episodio). Líneas: ' + bad.slice(0, 2).join(' · '); return; }
       body.episodes = [...map.values()];
       // Nombres de los episodios desde TMDB (si está elegido)
       const old = {}; for (const s of Object.keys(t.seasons || {})) for (const ep of t.seasons[s]) old[`${ep.season}x${ep.episode}`] = ep.name;
