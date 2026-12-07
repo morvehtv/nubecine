@@ -39,7 +39,7 @@ import org.json.JSONObject
 /**
  * Reproductor de la app. Pide al servidor los reproductores del vídeo y abre el elegido
  * (en castellano si lo hay) a pantalla completa. Encima, una barra propia que se esconde sola:
- * Volver, título, VIP, Siguiente y la lista de servidores.
+ * título, Siguiente y la lista de servidores.
  */
 class PlayerActivity : Activity() {
     private lateinit var root: FrameLayout
@@ -98,18 +98,11 @@ class PlayerActivity : Activity() {
             setPadding(d(24), d(18), d(24), d(28))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE6000000.toInt(), 0x00000000))
         }
-        topBar.addView(Ui.button(this, "←  Volver") { finish() })
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(18), 0, d(18), 0) }
         titleView = Ui.text(this, "", 20f, Color.WHITE, true).apply { maxLines = 1 }
         subView = Ui.text(this, "", 14f, Ui.MUTED).apply { maxLines = 1 }
         titles.addView(titleView); titles.addView(subView)
         topBar.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
-        vipBtn = Ui.button(this, vipLabel()) {
-            AdBlock.setVip(this, !AdBlock.vip); vipBtn?.text = vipLabel()
-            Toast.makeText(this, if (AdBlock.vip) "👑 Modo VIP: sin anuncios" else "Modo VIP desactivado", Toast.LENGTH_SHORT).show()
-            load(pick)
-        }
-        topBar.addView(vipBtn, Ui.llp(-2, -2, d(10)))
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         servers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(d(24), d(28), d(24), d(18)) }

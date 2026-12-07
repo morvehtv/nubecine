@@ -125,6 +125,28 @@ const val CONTROL_JS = """
     if (m === '__nb_done' && window.top === window) { window.__nbDone = true; return; }
     if (typeof m === 'string' && m.indexOf('__nb_') === 0 && m !== '__nb_done') act(m);
   });
+  // JW Player (LuluStream, Nuupload…): audio en castellano y arranque automático
+  if (window.top !== window) {
+    var tries = 0, langSet = false;
+    var tmr = setInterval(function(){
+      if (++tries > 40) { clearInterval(tmr); return; }
+      try {
+        if (typeof window.jwplayer !== 'function') return;
+        var p = window.jwplayer(); if (!p || typeof p.getAudioTracks !== 'function') return;
+        var tr = p.getAudioTracks() || [];
+        if (!langSet && tr.length > 1) {
+          var idx = -1;
+          for (var i = 0; i < tr.length; i++) {
+            var n = ((tr[i].name || '') + ' ' + (tr[i].label || '') + ' ' + (tr[i].language || '')).toLowerCase();
+            if (/latin|lat\b|mex/.test(n)) continue;
+            if (/castellano|espa[ñn]ol|spanish|\bspa\b|\bes\b|\besp\b|cast/.test(n)) { idx = i; break; }
+          }
+          if (idx >= 0) { if (p.getCurrentAudioTrack() !== idx) p.setCurrentAudioTrack(idx); langSet = true; }
+        }
+        if (typeof p.getState === 'function' && p.getState() === 'idle' && window.__nbAuto !== false) p.play(true);
+      } catch (e) {}
+    }, 1500);
+  }
   if (window.top === window) {
     window.__nbAct = function(m){
       window.__nbDone = false; act(m);
