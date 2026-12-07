@@ -448,10 +448,7 @@ class MainActivity : Activity() {
         scroll.addView(col)
         page.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         col.addView(Ui.text(this, "Ajustes", 30f, Color.WHITE, true), Ui.llp(-2, -2, 0, 0, 0, d(20)))
-        lateinit var vip: TextView
-        vip = Ui.button(this, vipText()) { AdBlock.setVip(this, !AdBlock.vip); vip.text = vipText() }
-        col.addView(vip, Ui.llp(-2, -2, 0, 0, 0, d(6)))
-        col.addView(Ui.text(this, "El modo VIP bloquea la publicidad y las ventanas emergentes de los reproductores.", 14f, Ui.MUTED), Ui.llp(-2, -2, 0, 0, 0, d(22)))
+        col.addView(Ui.text(this, "👑  Modo VIP siempre activado: sin publicidad ni ventanas emergentes en los reproductores.", 15f, Ui.TEXT, true), Ui.llp(-2, -2, 0, 0, 0, d(22)))
         lateinit var auto: TextView
         auto = Ui.button(this, autoText()) {
             App.prefs(this).edit().putBoolean("autoplay", !App.prefs(this).getBoolean("autoplay", true)).apply(); auto.text = autoText()
@@ -467,7 +464,7 @@ class MainActivity : Activity() {
         }, Ui.llp(-2, -2, 0, 0, 0, d(12)))
         col.addView(Ui.button(this, "Salir de la app") { finish() }, Ui.llp(-2, -2, 0, 0, 0, d(24)))
         col.addView(Ui.text(this, "Versión ${BuildConfig.VERSION_NAME} · ${Api.base}", 13f, Ui.MUTED))
-        vip.requestFocus()
+        col.getChildAt(2)?.requestFocus()
     }
     private fun autoText() = if (App.prefs(this).getBoolean("autoplay", true)) "▶  Reproducción automática: activada" else "Reproducción automática: desactivada"
     private fun vipText() = if (AdBlock.vip) "👑  Modo VIP: activado" else "Modo VIP: desactivado"

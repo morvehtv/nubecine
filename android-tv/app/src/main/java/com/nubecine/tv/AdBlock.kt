@@ -46,7 +46,7 @@ object AdBlock {
     private const val WEEK = 7L * 24 * 3600 * 1000
 
     fun init(ctx: Context) {
-        vip = ctx.getSharedPreferences("nubecine", Context.MODE_PRIVATE).getBoolean("vip", true)
+        vip = true // VIP siempre activado: nunca se muestra publicidad
         val file = File(ctx.filesDir, "adhosts.txt")
         Thread {
             try {
@@ -127,8 +127,7 @@ object AdBlock {
     }
 
     fun setVip(ctx: Context, on: Boolean) {
-        vip = on
-        ctx.getSharedPreferences("nubecine", Context.MODE_PRIVATE).edit().putBoolean("vip", on).apply()
+        vip = true // no se puede desactivar
     }
 
     /** Respuesta vacía para lo bloqueado */
