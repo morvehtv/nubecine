@@ -51,6 +51,9 @@ async function api(path, opts = {}) {
 }
 
 const state = { me: null, siteName: 'NubeCine', requireInvite: false, catalog: null, sections: null, depth: 0 };
+// Reproductor incrustado en otra web (iframe): solo se muestra el vídeo de ese título
+const EMBED = document.body.dataset.embed || '';
+if (EMBED) document.documentElement.classList.add('embed');
 
 // Póster de reserva con degradado según el título
 function placeholder(title) {
@@ -275,6 +278,7 @@ async function render(keepScroll = false) {
   const [, seg, arg] = path.split('/');
   // Versión nueva pendiente: se aplica al salir del vídeo (o al cambiar de página)
   if (state.pendingReload && seg !== 'ver' && !$('#ios-video')) { location.reload(); return; }
+  if (EMBED) return renderEmbed(seg, arg);
 
   if (!state.me && seg !== 'login' && seg !== 'registro') {
     try { state.me = await api('/api/me', { allow401: true }); } catch { state.me = null; }
@@ -310,6 +314,22 @@ async function render(keepScroll = false) {
     }
   } catch (e) {
     if (e.message !== 'auth') app.innerHTML = `<div class="page"><div class="empty">${esc(e.message)}</div></div>`;
+  }
+}
+// Portada del reproductor incrustado: imagen del título y botón de reproducir
+async function renderEmbed(seg, arg) {
+  $('#topbar').hidden = true; document.body.classList.remove('has-topbar');
+  try {
+    if (!state.me) state.me = await api('/api/me', { allow401: true });
+    if (seg === 'ver') return await renderPlayer(arg || EMBED);
+    const info = await api('/api/play/' + EMBED);
+    const sub = info.saga ? `Película ${info.episode}` : info.type === 'series' ? `T${info.season} · E${info.episode}${info.episodeName ? ' — ' + info.episodeName : ''}` : '';
+    const bg = info.backdrop ? tmdb(info.backdrop, 'backdrop') : '';
+    app.innerHTML = `<a class="embed-cover focusable" href="#/ver/${esc(EMBED)}" style="${bg ? `background-image:url('${esc(bg)}')` : ''}">
+      <span class="embed-play">${ICON.play}</span>
+      <span class="embed-title">${esc(info.title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></a>`;
+  } catch (e) {
+    app.innerHTML = `<div class="embed-cover"><span class="embed-title">${e.message === 'auth' ? 'Vuelve a cargar la página para ver el vídeo.' : esc(e.message)}</span></div>`;
   }
 }
 function autofocus(sel) {
@@ -472,11 +492,24 @@ async function renderTitle(id) {
       <a class="btn primary focusable" id="play" href="#/ver/${playFile}">${ICON.play}${esc(playLabel)}</a>
       ${started ? `<a class="btn focusable" id="restart" href="#/ver/${playFile}" data-start="0">${ICON.restart}Desde el principio</a>` : ''}
       <button class="btn focusable" id="mylist">${t.inList ? ICON.check + 'En mi lista' : ICON.plus + 'Mi lista'}</button>
-      ${state.me.admin ? `<a class="btn ghost focusable" href="#/admin/contenido?edit=${t.id}">Editar</a>` : ''}`)}
+      ${state.me.admin ? `<a class="btn ghost focusable" href="#/admin/contenido?edit=${t.id}">Editar</a><button class="btn ghost focusable" id="embed-btn">Iframe</button>` : ''}`)}
     <div class="detail-body">${t.type === 'series' ? `<div>
       ${t.saga ? '<h2 style="margin:8px 0 14px;font-size:20px">Películas de la saga</h2>' : ''}
       <div class="seasons"${t.saga ? ' hidden' : ''}>${t.seasons.map((s) => `<button class="chip focusable${s.season === season ? ' on' : ''}" data-season="${s.season}">Temporada ${s.season}</button>`).join('')}</div>
       <div class="episodes" id="eps"></div></div>` : ''}</div></div>`;
+  if ($('#embed-btn')) $('#embed-btn').onclick = () => {
+    // Enlaces para poner este título en tu WordPress (DooPlay: pega el enlace en el reproductor tipo iframe)
+    const base = location.origin + '/embed/t/' + t.id;
+    const rows = t.type === 'series' ? t.seasons.flatMap((s) => s.episodes.map((e) => [t.saga ? `Película ${e.episode}` : `T${e.season} · E${e.episode}`, `${base}/${e.season}/${e.episode}`])) : [['Película', base]];
+    const iframe = (u) => `<iframe src="${u}" width="100%" height="100%" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+    const d = dialog(`<h3>Reproductor para tu web</h3><p class="muted" style="margin:0 0 12px">Pega el enlace en el reproductor de tu WordPress (tipo iframe). Solo funciona dentro de morvehtv.com.</p>
+      <div style="max-height:50vh;overflow:auto">${rows.map(([l, u]) => `<div class="field"><label>${esc(l)}</label><input class="input focusable" readonly value="${esc(u)}" data-copy="${esc(u)}"></div>`).join('')}</div>
+      <div class="actions"><button class="btn primary focusable" data-code>Copiar código iframe${rows.length > 1 ? ' (1.º)' : ''}</button><button class="btn focusable" data-close>Cerrar</button></div>`);
+    const copy = async (txt) => { try { await navigator.clipboard.writeText(txt); toast('Copiado'); } catch { toast('Mantén pulsado para copiar'); } };
+    d.addEventListener('click', (e) => { const i = e.target.closest('[data-copy]'); if (i) { i.select(); copy(i.dataset.copy); } });
+    d.querySelector('[data-code]').onclick = () => copy(iframe(rows[0][1]));
+    d.querySelector('[data-close]').onclick = () => d.remove();
+  };
   $('#mylist').addEventListener('click', async (e) => {
     const r = await api('/api/mylist/' + t.id, { method: 'POST' });
     e.currentTarget.innerHTML = r.inList ? ICON.check + 'En mi lista' : ICON.plus + 'Mi lista';
@@ -578,6 +611,7 @@ const resumeAt = (p) => {
 };
 const playLabel = (info) => info.saga ? (info.episodeName || info.title) : info.title + (info.type === 'series' ? ` · T${info.season}:E${info.episode}${info.episodeName ? ' · ' + info.episodeName : ''}` : '');
 function showTitle(titleId) {
+  if (EMBED) { if (location.hash === '#/' || !location.hash) render(); else location.replace('#/'); return; }
   const here = location.hash === '#/t/' + titleId;
   if (here) render(); else go('/t/' + titleId);
 }
@@ -790,7 +824,7 @@ async function renderPlayer(fileId) {
   };
   const seekBy = (s) => { if (dur()) seekTo(cur() + s); wake(); };
   const toggle = () => { v.paused ? v.play() : v.pause(); wake(); };
-  const leave = () => { save(true); if (state.depth > 0) history.back(); else go('/t/' + info.titleId); };
+  const leave = () => { save(true); if (EMBED) return location.replace('#/'); if (state.depth > 0) history.back(); else go('/t/' + info.titleId); };
   const playNext = () => { save(true); location.replace('#/ver/' + info.next.fileId); };
 
   // Subtítulos: por defecto activa español si existe

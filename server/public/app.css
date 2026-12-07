@@ -257,3 +257,14 @@ body.tv * { cursor: none; }
   .episode { grid-template-columns: 36px 1fr; }
   .episode .go { display: none; }
 }
+
+/* ---------- Reproductor incrustado (iframe) ---------- */
+.embed, .embed body { height: 100%; overflow: hidden; background: #000; }
+.embed body { padding: 0 !important; }
+.embed #app { padding: 0; height: 100%; }
+.embed-cover { position: relative; display: grid; place-items: center; width: 100%; height: 100vh; height: 100dvh; background: #000 center/cover no-repeat; color: #fff; }
+.embed-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 40%, rgba(0,0,0,.85)); }
+.embed-play { position: relative; z-index: 1; width: 84px; height: 84px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+.embed-play svg { width: 38px; height: 38px; margin-left: 4px; }
+.embed-title { position: absolute; z-index: 1; left: 20px; right: 20px; bottom: 16px; font-weight: 800; font-size: clamp(16px, 3vw, 24px); text-shadow: 0 2px 8px #000; }
+.embed-title small { display: block; font-weight: 600; font-size: .7em; color: #d0d4dc; margin-top: 2px; }

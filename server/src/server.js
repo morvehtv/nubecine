@@ -140,9 +140,31 @@ function sessionOf(req) {
   if (Date.now() - (s.last || 0) > 10 * 60 * 1000) { s.last = Date.now(); s.ip = clientIp(req); db.save(); }
   return { key, s };
 }
+// ---------- Reproductor incrustado (iframe en tu web) ----------
+// Quien abre el reproductor desde tu web recibe un pase de invitado de 6 h que solo sirve para ver
+// ESE título (no el catálogo ni nada más).
+const EMBED_HOSTS = (process.env.EMBED_HOSTS || 'morvehtv.com,www.morvehtv.com').toLowerCase().split(/[,\s]+/).filter(Boolean);
+const embedSig = (tid, exp) => crypto.createHmac('sha256', D.settings.mediaSecret).update(`embed.${tid}.${exp}`).digest('base64url').slice(0, 32);
+const embedToken = (tid) => { const exp = Math.floor(Date.now() / 1000) + 6 * 3600; return `g.${tid}.${exp}.${embedSig(tid, exp)}`; };
+function guestFromToken(tok) {
+  const [g, tid, exp, sig] = String(tok || '').split('.');
+  if (g !== 'g' || !tid || !D.titles[tid] || !(Number(exp) > Date.now() / 1000)) return null;
+  const good = embedSig(tid, exp);
+  if (!sig || sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return null;
+  return { id: 'guest:' + tid, username: 'Invitado', guest: true, titleId: tid, token: tok };
+}
+const GUEST_ROUTES = /^\/(api\/(me|play|seek|hls-info|progress)(\/|$)|stream\/|hls\/|sub\/)/;
+function guestCanUse(user, pathname, params) {
+  if (!GUEST_ROUTES.test(pathname)) return false;
+  const fid = params.fileId;
+  if (!fid) return true;
+  const t = D.titles[user.titleId];
+  return !!t && JSON.stringify(t).includes(`"${fid}"`); // el archivo (vídeo o subtítulo) es de ese título
+}
+
 function currentUser(req) {
   const ses = sessionOf(req);
-  if (!ses) return null;
+  if (!ses) return guestFromToken(cookies(req).emb);
   const u = D.users.find((x) => x.id === ses.s.userId) || null;
   if (u && !userAllowed(u.username)) { delete D.sessions[ses.key]; db.save(); return null; } // ya no tiene acceso
   return u && u.approved === false ? null : u;
@@ -159,7 +181,8 @@ function userFromMediaKey(k) {
   const u = D.users.find((x) => x.id === uid);
   return u && u.approved !== false && userAllowed(u.username) ? u : null;
 }
-const publicUser = (u) => ({ id: u.id, username: u.username, admin: !!u.admin, twoFactor: !!(u.totp && u.totp.enabled), mediaKey: mediaKey(u) });
+const publicUser = (u) => u.guest ? { id: u.id, username: u.username, guest: true, titleId: u.titleId, mediaKey: u.token }
+  : ({ id: u.id, username: u.username, admin: !!u.admin, twoFactor: !!(u.totp && u.totp.enabled), mediaKey: mediaKey(u) });
 
 // Contraseñas: mínimo 8 caracteres y que no sea de las típicas
 const COMMON_PW = new Set(['12345678', '123456789', '1234567890', 'password', 'password1', 'contraseña', 'qwertyui', 'qwerty123', '11111111', '00000000', '12341234', 'abcd1234', 'iloveyou', 'aaaaaaaa', 'abc12345', 'admin123', 'administrador', 'teamo123', 'barcelona', 'realmadrid', 'netflix1', 'pelicula', 'peliculas', '87654321', 'zxcvbnm1', 'asdfghjk', '1q2w3e4r', 'passw0rd']);
@@ -407,6 +430,33 @@ for (const p of ['/app', '/apk', '/app.apk']) {
   });
 }
 
+// /embed/t/ID (película) o /embed/t/ID/TEMPORADA/EPISODIO (serie): página del reproductor para un iframe
+route('GET', '/embed/t/:titleId', (req, res, p) => embedPage(req, res, p.titleId));
+route('GET', '/embed/t/:titleId/:s/:e', (req, res, p) => embedPage(req, res, p.titleId, +p.s, +p.e));
+function embedPage(req, res, titleId, season, episode) {
+  const t = D.titles[titleId];
+  const deny = (msg) => blockedPage(res, 403, 'Reproductor no disponible', msg);
+  if (!t || (t.edited && t.edited.hidden)) return deny('Este título no existe.');
+  // Solo dentro de un iframe de tu web (no abriendo el enlace directamente)
+  const dest = req.headers['sec-fetch-dest'];
+  if (dest && dest !== 'iframe') return deny('Este reproductor solo funciona dentro de la web.');
+  let ref = ''; try { ref = new URL(req.headers.referer || '').hostname.toLowerCase(); } catch {}
+  if (ref && ref !== req.headers.host && !EMBED_HOSTS.includes(ref)) return deny('Este reproductor solo funciona dentro de la web.');
+  let fileId = t.fileId;
+  if (t.type === 'series') {
+    const eps = allEpisodes(t);
+    const e = season ? eps.find((x) => x.season === season && x.episode === episode) : eps[0];
+    if (!e) return deny('Ese episodio no existe.');
+    fileId = e.fileId;
+  }
+  res.setHeader('Set-Cookie', `emb=${embedToken(t.id)}; HttpOnly; Path=/; Max-Age=${6 * 3600}; SameSite=Lax${isHttps(req) ? '; Secure' : ''}`);
+  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace('<body>', `<body data-embed="${fileId}">`);
+  const { 'X-Frame-Options': _x, ...h } = SEC_HEADERS;
+  const ancestors = EMBED_HOSTS.map((x) => 'https://' + x).join(' ');
+  res.writeHead(200, { ...h, 'Content-Security-Policy': h['Content-Security-Policy'].replace("frame-ancestors 'none'", `frame-ancestors 'self' ${ancestors}`), 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(html);
+}
+
 route('GET', '/robots.txt', (req, res) => send(res, 200, 'User-agent: *\nDisallow: /\n'));
 
 route('GET', '/api/config', (req, res) => send(res, 200, { siteName: D.settings.siteName || cfg.siteName, requireInvite: !!D.settings.requireInvite }));
@@ -475,6 +525,7 @@ route('GET', '/api/events', { auth: true }, (req, res) => {
 
 route('GET', '/api/me', { auth: true }, (req, res, p, user) => {
   // Renueva la cookie con SameSite=Lax (una versión anterior usaba Strict, que en iPhone deja de enviarse)
+  if (user.guest) return send(res, 200, publicUser(user));
   const token = cookies(req).sid; const ses = sessionOf(req);
   if (token && ses) res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; Path=/; Max-Age=${Math.max(60, Math.floor((ses.s.expires - Date.now()) / 1000))}; SameSite=Lax${isHttps(req) ? '; Secure' : ''}`);
   send(res, 200, publicUser(user));
@@ -582,6 +633,7 @@ route('GET', '/api/play/:fileId', { auth: true }, async (req, res, p, user) => {
 });
 
 route('POST', '/api/progress', { auth: true }, async (req, res, p, user) => {
+  if (user.guest) return send(res, 200, { ok: true });
   const { fileId, t, d } = await readBody(req);
   const own = findFileOwner(fileId);
   if (!own) return fail(res, 404, 'No encontrado');
@@ -728,7 +780,9 @@ function probeKeyframe(f, t) {
   });
 }
 route('GET', '/hls/:fileId/index.m3u8', async (req, res, p) => {
-  const user = currentUser(req) || userFromMediaKey(new URL(req.url, 'http://x').searchParams.get('k'));
+  const k = new URL(req.url, 'http://x').searchParams.get('k');
+  const user = currentUser(req) || userFromMediaKey(k) || guestFromToken(k);
+  if (user && user.guest && !guestCanUse(user, '/hls/', p)) return fail(res, 403, 'No permitido');
   if (!user) return fail(res, 401, 'Inicia sesión');
   const f = D.files[p.fileId];
   if (!f || f.kind !== 'video') return fail(res, 404, 'No encontrado');
@@ -965,6 +1019,7 @@ const server = http.createServer(async (req, res) => {
       if (r.auth || r.admin) {
         user = currentUser(req);
         if (!user) return fail(res, 401, 'Inicia sesión');
+        if (user.guest && (r.admin || !guestCanUse(user, url.pathname, params))) return fail(res, 403, 'No permitido');
         if (r.admin && !user.admin) return fail(res, 403, 'Solo administradores');
       }
       return await r.handler(req, res, params, user);
