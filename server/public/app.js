@@ -1241,6 +1241,10 @@ function titleEditor(t) {
       }
       for (const x of body.episodes) if (!x.name) x.name = old[`${x.season}x${x.episode}`] || null;
     }
+    // Servicios que no funcionan con el reproductor aislado (sin anuncios): se avisa antes de guardar
+    const allUrls = [...(body.players || []), ...(body.episodes || []).flatMap((x) => x.players)].map((x) => x.url);
+    const blocked = allUrls.filter((u) => /\/\/([\w-]+\.)*byse[\w-]*\./i.test(u));
+    if (blocked.length) { err.textContent = 'Byse no funciona en tu web (no acepta el reproductor sin anuncios). Usa el enlace de otro servicio.'; return; }
     try { await api('/api/admin/manual', { method: 'POST', body }); d.remove(); toast(edit ? 'Guardado' : 'Añadido a la web'); state.sections = null; renderAdmin('contenido'); }
     catch (er) { err.textContent = er.message; }
   };
