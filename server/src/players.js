@@ -8,6 +8,23 @@ const SECTIONS = ['Películas', 'Series', 'Películas Animación', 'Películas A
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 const fileIdOf = (tid, s, e) => 'p' + hash(s == null ? `${tid}:movie` : `${tid}:${s}:${e}`);
 
+// Muchos servicios dan un enlace de "descarga/página" (/d/, /v/, /f/…) que no se puede poner en un
+// iframe: se cambia por su enlace de reproductor (/e/ o /embed/).
+const EMBED_RULES = [
+  [/(^|\.)(byse[\w-]*|bysekoze)\./i, /^\/(?:d|f|v|download)\/([\w-]+)/, '/e/$1'],
+  [/(^|\.)(filemoon|moonplayer|kerapoxy|bf0skv|smdfs40r)\./i, /^\/(?:d|download)\/([\w-]+)/, '/e/$1'],
+  [/(^|\.)(dood|doods|dsvplay|d000d|ds2play|myvidplay|vide0)\./i, /^\/(?:d|f)\/([\w-]+)/, '/e/$1'],
+  [/(^|\.)(streamtape|strtape|stape)\./i, /^\/v\/([\w-]+)/, '/e/$1'],
+  [/(^|\.)(lulustream|luluvdo|lulu)\./i, /^\/(?:d|v)\/([\w-]+)/, '/e/$1'],
+  [/(^|\.)(streamwish|swish|wishembed|swdyu|strwish)\./i, /^\/(?:f|d)\/([\w-]+)/, '/e/$1'],
+  [/(^|\.)(vidhide|vidhidepro|vidhidevip)\./i, /^\/(?:v|file|d)\/([\w-]+)/, '/embed/$1'],
+  [/(^|\.)(voe|voe-unblock)\./i, /^\/(?!e\/)([\w-]{8,})$/, '/e/$1'],
+];
+function toEmbed(href) {
+  let u; try { u = new URL(href); } catch { return href; }
+  for (const [host, re, to] of EMBED_RULES) if (host.test(u.hostname) && re.test(u.pathname)) { u.pathname = u.pathname.replace(re, to); return u.href; }
+  return href;
+}
 // Enlaces de reproductor: solo http(s); si no se da nombre, el del servicio (p. ej. "voe.sx")
 function cleanPlayers(list) {
   const out = [];
@@ -19,7 +36,7 @@ function cleanPlayers(list) {
     let u; try { u = new URL(url); } catch { continue; }
     if (!/^https?:$/.test(u.protocol)) continue;
     const name = String((p && p.name) || '').trim().slice(0, 40) || u.hostname.replace(/^www\./, '');
-    out.push({ name, url: u.href });
+    out.push({ name, url: toEmbed(u.href) });
     if (out.length >= 10) break;
   }
   return out;
@@ -156,4 +173,4 @@ function install(ctx) {
   return { rebuild, purgeCloud, sections: SECTIONS };
 }
 
-module.exports = { install, cleanPlayers, SECTIONS };
+module.exports = { install, cleanPlayers, toEmbed, SECTIONS };

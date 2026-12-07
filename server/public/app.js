@@ -700,6 +700,22 @@ document.addEventListener('click', (e) => {
 }, true);
 
 // ---------------- Reproductor con enlaces (iframe de otro servicio) ----------------
+// Al pulsar Reproducir se pasa a pantalla completa (tiene que ser dentro del mismo toque/clic)
+const enterFull = () => {
+  try { window.NubeTV && window.NubeTV.fullscreen && window.NubeTV.fullscreen(true); } catch {}
+  const el = document.documentElement;
+  if (document.fullscreenElement || document.webkitFullscreenElement) return;
+  try { (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el, { navigationUI: 'hide' })?.catch?.(() => {}); } catch {}
+};
+const exitFull = () => {
+  try { window.NubeTV && window.NubeTV.fullscreen && window.NubeTV.fullscreen(false); } catch {}
+  try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else if (document.webkitFullscreenElement) document.webkitExitFullscreen(); } catch {}
+};
+document.addEventListener('click', (e) => {
+  if (state.mode !== 'players') return;
+  const a = e.target.closest && e.target.closest('a[href^="#/ver/"]');
+  if (a) enterFull();
+}, true);
 async function renderIframePlayer(fileId) {
   const info = await api('/api/play/' + fileId);
   const players = info.players || [];
@@ -727,6 +743,8 @@ async function renderIframePlayer(fileId) {
   $('#ip-back').onclick = () => { if (EMBED) return location.replace('#/'); if (state.depth > 0) history.back(); else go('/t/' + info.titleId); };
   // Se apunta como "visto" para Seguir viendo (el vídeo de otro servicio no informa del minuto)
   if (info.type === 'series') api('/api/progress', { method: 'POST', body: { fileId, t: 1, d: 100 } }).catch(() => {});
+  // Al salir del reproductor se quita la pantalla completa (salvo si se pasa al siguiente episodio)
+  cleanup = () => { if (!location.hash.startsWith('#/ver/')) exitFull(); };
   autofocus('#ip-frame iframe');
 }
 
