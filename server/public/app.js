@@ -408,7 +408,7 @@ async function renderHome() {
   const c = await loadCatalog();
   if (!c.items.length) {
     app.innerHTML = `<div class="page"><div class="empty"><h2>Todavía no hay contenido</h2>
-      ${state.me.admin ? `Sube tus vídeos a la nube y pulsa <b>Escanear</b> en el panel de administración.<br><br><a class="btn primary focusable" href="#/admin">Ir al panel</a>` : 'El administrador aún no ha añadido películas ni series.'}</div></div>`;
+      ${state.me.admin ? (state.mode === 'players' ? `Añade películas y series con sus reproductores desde el panel de administración.<br><br><a class="btn primary focusable" href="#/admin/contenido">+ Añadir contenido</a>` : `Sube tus vídeos a la nube y pulsa <b>Escanear</b> en el panel de administración.<br><br><a class="btn primary focusable" href="#/admin">Ir al panel</a>`) : 'El administrador aún no ha añadido películas ni series.'}</div></div>`;
     return autofocus('.btn');
   }
   const recent = [...c.items].sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
@@ -1329,9 +1329,10 @@ async function renderAdmin(tabArg) {
         Visitas bloqueadas por país: ${s.security.geoBlocked} · por exceso de peticiones: ${s.security.rateLimited} · IPs bloqueadas por rastreo: ${s.security.banned}<br>
         Tu conexión: <span class="code">${esc(s.security.myIp)}</span> (${esc(s.security.myIpStatus)})${s.security.myIpStatus === 'red local' ? ' ⚠️ el servidor no ve tu IP real: la restricción por país no te afecta a ti, pero podría no funcionar para nadie' : ''}<br>
         La web no aparece en buscadores (Google, Bing…).</p></div>` : ''}
-      <div class="panel" style="max-width:560px"><h3>Nube</h3><p>Modo: <b>${s.storage === 'local' ? 'carpeta local' : 'rclone'}</b><br>
+      ${state.mode === 'players' ? `<div class="panel" style="max-width:560px"><h3>Contenido</h3><p>Modo: <b>reproductores</b> (sin nube). Los títulos se añaden en Admin → Contenido.<br>
+        Datos automáticos (TMDB): ${s.tmdb ? 'activados' : 'desactivados'}</p></div>` : `<div class="panel" style="max-width:560px"><h3>Nube</h3><p>Modo: <b>${s.storage === 'local' ? 'carpeta local' : 'rclone'}</b><br>
         Carpeta: <span class="code">${esc(s.remote)}${esc(s.libraryPath)}</span><br>
-        Carátulas automáticas (TMDB): ${s.tmdb ? 'activadas' : 'desactivadas'}<br><br>Estos valores se cambian en <span class="code">config.json</span> del servidor.</p></div>`;
+        Carátulas automáticas (TMDB): ${s.tmdb ? 'activadas' : 'desactivadas'}<br><br>Estos valores se cambian en <span class="code">config.json</span> del servidor.</p></div>`}`;
     $('#sf').onsubmit = async (e) => {
       e.preventDefault();
       const body = Object.fromEntries(new FormData(e.target)); body.requireInvite = !!body.requireInvite; body.requireApproval = !!body.requireApproval;
