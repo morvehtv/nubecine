@@ -369,4 +369,38 @@ private const val HIDE_BAR_JS = """
   // Por si el reproductor vuelve a pintar la barra: se repasa cada 3 s mientras esté escondida
   setInterval(function(){ if (hidden.length) { var n = targets(); for (var i = 0; i < n.length; i++) if (hidden.indexOf(n[i]) < 0) { n[i].classList.add(CLS); hidden.push(n[i]); } } }, 3000);
 })();
+(function(){
+  // Avisos de "¿Continuar viendo?" de los reproductores (Nuupload y similares): con el mando,
+  // OK pulsa el botón marcado (por defecto Continuar) e Izquierda/Derecha cambian entre los dos.
+  if (window.top === window) return;
+  var sel = 0;
+  function btns(){
+    var out = [], all = document.querySelectorAll('button,[role=button],a');
+    for (var i = 0; i < all.length; i++) {
+      var b = all[i], t = (b.textContent || '').trim();
+      if (t.length > 30 || !/continuar|reanudar|resume|desde el inicio|empezar de cero|desde el principio|start over/i.test(t)) continue;
+      var r = b.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) out.push(b);
+    }
+    out.sort(function(a, b){ return /continuar|reanudar|resume/i.test(a.textContent) ? -1 : /continuar|reanudar|resume/i.test(b.textContent) ? 1 : 0; });
+    return out;
+  }
+  function mark(list){
+    for (var i = 0; i < list.length; i++) list[i].style.outline = i === sel ? '3px solid #fff' : '';
+    if (list[sel]) try { list[sel].focus({ preventScroll: true }); } catch (e) {}
+  }
+  function press(list){ var b = list[sel] || list[0]; sel = 0; if (b) b.click(); }
+  addEventListener('keydown', function(e){
+    var list = btns(); if (list.length < 2) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') { sel = sel ? 0 : 1; mark(list); e.preventDefault(); e.stopPropagation(); }
+    else if (e.key === 'Enter' || e.key === ' ') { press(list); e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  // El OK del mando llega como un toque en el centro de la pantalla: si no cae justo en un botón, se pulsa el marcado
+  addEventListener('click', function(e){
+    var list = btns(); if (list.length < 2) return;
+    for (var i = 0; i < list.length; i++) if (list[i].contains(e.target)) return;
+    e.preventDefault(); e.stopPropagation(); press(list);
+  }, true);
+  setInterval(function(){ var list = btns(); if (list.length >= 2) mark(list); }, 1000);
+})();
 """
