@@ -81,25 +81,32 @@ object AdBlock {
     /** ¿Es de publicidad? (por el dominio, por un dominio desechable o por la dirección) */
     fun isAd(url: android.net.Uri, keepHost: String?, accept: String? = null): Boolean {
         if (!vip) return false
-        var h = (url.host ?: return false).lowercase()
-        if (keepHost != null && (h == keepHost || h.endsWith(".$keepHost"))) return false
-        val parts = h.split('.')
-        val reg = if (parts.size >= 2) parts[parts.size - 2] + "." + parts.last() else h
-        val path = url.path ?: ""
-        if (media.containsMatchIn(path)) { mediaDomains.add(reg); return false } // nunca se toca el vídeo
-        if (reg in mediaDomains) return false
+        val host = (url.host ?: return false).lowercase()
+        if (keepHost != null && (host == keepHost || host.endsWith(".$keepHost"))) return false
+        // 1) Servidores de publicidad conocidos (lista + los nuestros): siempre fuera, también sus vídeos de anuncio
+        if (listed(host)) return true
         val full = url.toString()
-        // Las reglas "por pinta" (dominios desechables) solo para scripts y páginas: los trozos de vídeo
+        val parts = host.split('.')
+        val reg = if (parts.size >= 2) parts[parts.size - 2] + "." + parts.last() else host
+        val path = url.path ?: ""
+        if (adPath.containsMatchIn(full)) return true
+        // 2) El vídeo nunca se toca, y el dominio que lo sirve queda permitido
+        if (media.containsMatchIn(path)) { mediaDomains.add(reg); return false }
+        if (reg in mediaDomains) return false
+        // 3) Reglas "por pinta" (dominios desechables) solo para scripts y páginas: los trozos de vídeo
         // de muchos servidores vienen de dominios raros y no se deben cortar
         val pageLike = scriptOrPage.containsMatchIn(path) || (accept?.contains("text/html") == true)
         if (parts.size >= 2 && pageLike) {
             if (parts.last() in adTlds) return true
-            // Nombre aleatorio largo con números (p. ej. fpgvjbo5k8c8rd.org): típico de publicidad
             val name = parts[parts.size - 2]
             if (name.length >= 12 && name.count { it.isDigit() } >= 3 && name.any { it.isLetter() }) return true
         }
-        if (adPath.containsMatchIn(full)) return true
+        return false
+    }
+
+    private fun listed(host: String): Boolean {
         val set = hosts
+        var h = host
         while (true) {
             if (set.contains(h)) return true
             val i = h.indexOf('.')
