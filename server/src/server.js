@@ -510,6 +510,18 @@ route('POST', '/api/login', async (req, res) => {
   send(res, 200, publicUser(u));
 });
 
+// Errores de la app de Android (si se cierra sola, manda el error para poder arreglarlo)
+route('POST', '/api/app-log', async (req, res) => {
+  const b = await readBody(req, 20000).catch(() => ({}));
+  const text = String((b && b.text) || '').slice(0, 4000);
+  if (!text) return send(res, 200, { ok: true });
+  D.appLogs = (D.appLogs || []).slice(-19);
+  D.appLogs.push({ at: new Date().toISOString(), ip: clientIp(req), ua: String(req.headers['user-agent'] || '').slice(0, 160), text });
+  db.save();
+  send(res, 200, { ok: true });
+});
+route('GET', '/api/admin/app-log', { admin: true }, (req, res) => send(res, 200, D.appLogs || []));
+
 route('POST', '/api/logout', (req, res) => {
   const ses = sessionOf(req); if (ses) { delete D.sessions[ses.key]; db.save(); }
   res.setHeader('Set-Cookie', 'sid=; Path=/; Max-Age=0');
