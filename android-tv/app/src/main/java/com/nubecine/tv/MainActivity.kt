@@ -51,6 +51,19 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Si la app se cerró por un error, se guarda y se enseña al abrirla (para poder arreglarlo)
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { th, e ->
+            try {
+                val sw = java.io.StringWriter(); e.printStackTrace(java.io.PrintWriter(sw))
+                App.prefs(this).edit().putString("crash", "v${BuildConfig.VERSION_NAME}\n" + sw.toString().take(1500)).commit()
+            } catch (_: Exception) {}
+            prev?.uncaughtException(th, e)
+        }
+        App.prefs(this).getString("crash", null)?.let { c ->
+            App.prefs(this).edit().remove("crash").apply()
+            AlertDialog.Builder(this).setTitle("La app se cerró por un error").setMessage(c).setPositiveButton("Vale", null).show()
+        }
         AdBlock.init(this) // bloqueador de anuncios (lista que se renueva sola cada semana)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         tv = App.isTv(this)

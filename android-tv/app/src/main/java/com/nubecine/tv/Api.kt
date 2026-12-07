@@ -111,7 +111,7 @@ object Catalog {
         cont = Title.list(c.optJSONArray("continue"))
         mylist = Title.list(c.optJSONArray("mylist"))
         val s = c.optJSONArray("sections")
-        sections = if (s == null) emptyList() else (0 until s.length()).map { s.optString(it) }
+        sections = if (s == null) emptyList() else (0 until s.length()).mapNotNull { i -> s.optJSONObject(i)?.optString("id") ?: s.optString(i) }.filter { it.isNotBlank() }
         if (sections.isEmpty()) sections = items.map { it.section }.distinct()
         loadedAt = System.currentTimeMillis()
     }
