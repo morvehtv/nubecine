@@ -20,6 +20,10 @@ const EMBED_RULES = [
   [/(^|\.)(vidhide|vidhidepro|vidhidevip)\./i, /^\/(?:v|file|d)\/([\w-]+)/, '/embed/$1'],
   [/(^|\.)(voe|voe-unblock)\./i, /^\/(?!e\/)([\w-]{8,})$/, '/e/$1'],
 ];
+// Servidores desactivados: sus enlaces no se guardan ni se reproducen
+const DISABLED = /(^|\.)(streamtape|strtape|stape|streamta|tapecontent|tapeadsenjoyer|watchadsontape)\./i;
+const isDisabled = (href) => { try { return DISABLED.test(new URL(href).hostname); } catch { return false; } };
+
 function toEmbed(href) {
   let u; try { u = new URL(href); } catch { return href; }
   for (const [host, re, to] of EMBED_RULES) if (host.test(u.hostname) && re.test(u.pathname)) { u.pathname = u.pathname.replace(re, to); break; }
@@ -46,6 +50,7 @@ function cleanPlayers(list) {
     else if (!/^[a-z][\w+.-]*:/i.test(url) && /^[\w-]+(\.[\w-]+)+(\/|$)/.test(url)) url = 'https://' + url;
     let u; try { u = new URL(url); } catch { continue; }
     if (!/^https?:$/.test(u.protocol)) continue;
+    if (isDisabled(u.href)) continue; // Streamtape desactivado
     const name = String((p && p.name) || '').trim().slice(0, 40) || u.hostname.replace(/^www\./, '');
     out.push({ name, url: toEmbed(u.href) });
     if (out.length >= 10) break;
@@ -219,4 +224,4 @@ function install(ctx) {
   return { rebuild, purgeCloud, sections: SECTIONS };
 }
 
-module.exports = { streamtubeFor, install, cleanPlayers, toEmbed, SECTIONS };
+module.exports = { isDisabled, streamtubeFor, install, cleanPlayers, toEmbed, SECTIONS };

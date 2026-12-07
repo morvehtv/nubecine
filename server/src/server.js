@@ -631,7 +631,7 @@ route('GET', '/api/play/:fileId', { auth: true }, async (req, res, p, user) => {
     return send(res, 200, {
       fileId: p.fileId, titleId: t.id, title: view(t).title, type: t.type, saga: !!t.saga,
       season: e?.season ?? null, episode: e?.episode ?? null, episodeName: e?.name ?? null,
-      players: ((e ? e.players : t.players) || []).map((x) => ({ ...x, url: require('./players').toEmbed(x.url) })), next, backdrop: view(t).backdrop, subs: [], audio: [], duration: 0, progress: (D.progress[user.id] || {})[p.fileId] || null,
+      players: ((e ? e.players : t.players) || []).filter((x) => !require('./players').isDisabled(x.url)).map((x) => ({ ...x, url: require('./players').toEmbed(x.url) })), next, backdrop: view(t).backdrop, subs: [], audio: [], duration: 0, progress: (D.progress[user.id] || {})[p.fileId] || null,
     });
   }
   if (needsProbe(p.fileId) && (await ffprobeAvailable())) {
