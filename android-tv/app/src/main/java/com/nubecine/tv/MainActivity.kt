@@ -10,8 +10,12 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
+import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -31,6 +35,12 @@ class MainActivity : Activity() {
 
 
     private var web: WebView? = null
+    private var root: FrameLayout? = null
+    // Pantalla completa de un reproductor de otro servicio (iframe) y su aviso para cerrarla
+    private var customView: View? = null
+    private var customCallback: WebChromeClient.CustomViewCallback? = null
+    // La web avisa cuando está abierto un reproductor de otro servicio: el OK del mando "toca" el centro
+    @Volatile private var iframeMode = false
     private val isTv by lazy {
         (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
             packageManager.hasSystemFeature("android.software.leanback") ||
@@ -93,7 +103,10 @@ class MainActivity : Activity() {
         val home = Uri.parse(url)
         val view = WebView(this)
         web = view
-        setContentView(view)
+        val frame = FrameLayout(this)
+        frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root = frame
+        setContentView(frame)
 
         view.setBackgroundColor(Color.parseColor("#0A0C10"))
         view.isFocusable = true
@@ -109,22 +122,42 @@ class MainActivity : Activity() {
             userAgentString = "$userAgentString NubeCineApp/1.0" + (if (isTv) " Android TV" else "")
         }
         CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
+        // Los reproductores de otros servicios (iframe) necesitan sus cookies para funcionar
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
 
         // Puente JS: la web detecta window.NubeTV y activa el modo TV
         view.addJavascriptInterface(Bridge(), "NubeTV")
 
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
-                // Solo se navega dentro del propio servidor
-                return req.url.host != home.host
+                // Solo se navega dentro del propio servidor: la publicidad no puede llevarse la app a otra web
+                return req.isForMainFrame && req.url.host != home.host
             }
 
             override fun onReceivedError(v: WebView, req: WebResourceRequest, err: WebResourceError) {
                 if (req.isForMainFrame) showConnectionError(url)
             }
         }
-        view.webChromeClient = WebChromeClient()
+        view.webChromeClient = object : WebChromeClient() {
+            // Botón de pantalla completa del reproductor (también los de otros servicios)
+            override fun onShowCustomView(v: View, callback: CustomViewCallback) {
+                if (customView != null) { callback.onCustomViewHidden(); return }
+                customView = v; customCallback = callback
+                root?.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                web?.visibility = View.INVISIBLE
+                setVideoMode(true)
+                v.requestFocus()
+            }
+            override fun onHideCustomView() {
+                val v = customView ?: return
+                root?.removeView(v)
+                customView = null; customCallback = null
+                web?.visibility = View.VISIBLE
+                web?.requestFocus()
+            }
+            // Ventanas emergentes de publicidad: no se abren
+            override fun onCreateWindow(v: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean = false
+        }
         view.requestFocus()
         view.loadUrl(url)
     }
@@ -158,6 +191,9 @@ class MainActivity : Activity() {
         /** El reproductor web pide pantalla completa (y horizontal en el móvil) al empezar un vídeo. */
         @JavascriptInterface
         fun fullscreen(on: Boolean) = runOnUiThread { setVideoMode(on) }
+        /** Hay un reproductor de otro servicio (iframe) en pantalla. */
+        @JavascriptInterface
+        fun iframeMode(on: Boolean) { iframeMode = on }
     }
 
     // ---------- Modo vídeo: horizontal y sin barras del sistema ----------
@@ -183,7 +219,37 @@ class MainActivity : Activity() {
     }
 
     // ---------- Botón Atrás del mando ----------
+    // "Toque" en el centro de la pantalla: pulsa el botón ▶ de los reproductores de otros servicios
+    private fun tapCenter() {
+        val target: View = customView ?: web ?: return
+        val x = target.width / 2f; val y = target.height / 2f
+        val t = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, x, y, 0)
+        target.dispatchTouchEvent(down); target.dispatchTouchEvent(up)
+        down.recycle(); up.recycle()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Atrás con un vídeo a pantalla completa: se sale de la pantalla completa
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && customView != null) {
+            if (event.action == KeyEvent.ACTION_UP) customCallback?.onCustomViewHidden()
+            return true
+        }
+        // Con un reproductor de otro servicio: OK / Play-Pausa tocan su botón ▶, Siguiente pasa de episodio
+        if (iframeMode || customView != null) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    if (event.action == KeyEvent.ACTION_UP) tapCenter()
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    if (event.action == KeyEvent.ACTION_UP) web?.evaluateJavascript("document.querySelector('#ip-next') && document.querySelector('#ip-next').click()", null)
+                    return true
+                }
+            }
+        }
         val view = web
         if (event.keyCode == KeyEvent.KEYCODE_BACK && view != null) {
             if (event.action == KeyEvent.ACTION_UP) {

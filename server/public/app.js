@@ -755,7 +755,11 @@ async function renderIframePlayer(fileId) {
   // Se apunta como "visto" para Seguir viendo (el vídeo de otro servicio no informa del minuto)
   if (info.type === 'series') api('/api/progress', { method: 'POST', body: { fileId, t: 1, d: 100 } }).catch(() => {});
   // Al salir del reproductor se quita la pantalla completa (salvo si se pasa al siguiente episodio)
-  cleanup = () => { if (!location.hash.startsWith('#/ver/')) exitFull(); };
+  try { window.NubeTV && window.NubeTV.iframeMode && window.NubeTV.iframeMode(true); } catch {}
+  cleanup = () => {
+    try { window.NubeTV && window.NubeTV.iframeMode && window.NubeTV.iframeMode(false); } catch {}
+    if (!location.hash.startsWith('#/ver/')) exitFull();
+  };
   autofocus('#ip-frame iframe');
 }
 
