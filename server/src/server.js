@@ -631,7 +631,7 @@ route('GET', '/api/play/:fileId', { auth: true }, async (req, res, p, user) => {
     return send(res, 200, {
       fileId: p.fileId, titleId: t.id, title: view(t).title, type: t.type, saga: !!t.saga,
       season: e?.season ?? null, episode: e?.episode ?? null, episodeName: e?.name ?? null,
-      players: (() => { const pm = require('./players'); const list = ((e ? e.players : t.players) || []).slice(); const st = pm.streamtubeFor(t, e); if (st && !list.some((x) => /streamtube\./i.test(x.url))) list.unshift({ name: 'Castellano · StreamTube', url: st }); return list.map((x) => ({ ...x, url: pm.toEmbed(x.url) })); })(), next, backdrop: view(t).backdrop, subs: [], audio: [], duration: 0, progress: (D.progress[user.id] || {})[p.fileId] || null,
+      players: ((e ? e.players : t.players) || []).map((x) => ({ ...x, url: require('./players').toEmbed(x.url) })), next, backdrop: view(t).backdrop, subs: [], audio: [], duration: 0, progress: (D.progress[user.id] || {})[p.fileId] || null,
     });
   }
   if (needsProbe(p.fileId) && (await ffprobeAvailable())) {
