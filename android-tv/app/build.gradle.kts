@@ -57,4 +57,6 @@ android {
 dependencies {
     // Actualizaciones automáticas
     implementation("androidx.core:core:1.13.1")
+    // Scripts en los iframes de los reproductores (ocultar su barra superior)
+    implementation("androidx.webkit:webkit:1.12.1")
 }

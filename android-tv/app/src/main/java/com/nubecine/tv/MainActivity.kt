@@ -26,6 +26,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 
 /**
  * App de NubeCine para Android TV y Fire TV.
@@ -130,6 +132,12 @@ class MainActivity : Activity() {
 
         // Puente JS: la web detecta window.NubeTV y activa el modo TV
         view.addJavascriptInterface(Bridge(), "NubeTV")
+
+        // Dentro de los reproductores de otros servicios (iframes): su barra de arriba a la izquierda
+        // (idioma, servidores, pantalla completa…) se esconde sola a los 4 s sin tocar nada.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try { WebViewCompat.addDocumentStartJavaScript(view, HIDE_BAR_JS, setOf("*")) } catch (_: Exception) {}
+        }
 
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
@@ -304,3 +312,43 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 }
+
+private const val HIDE_BAR_JS = """
+(function(){
+  if (window.top === window) return;
+  var CLS = '__nbhide', t = null, hidden = [];
+  function addCss(){
+    if (document.getElementById('__nbcss') || !document.head) return;
+    var s = document.createElement('style'); s.id = '__nbcss';
+    s.textContent = '.' + CLS + '{opacity:0!important;pointer-events:none!important;transition:opacity .4s!important}';
+    document.head.appendChild(s);
+  }
+  function targets(){
+    var W = innerWidth, H = innerHeight, out = [];
+    if (!document.body || W < 200) return out;
+    var all = document.body.getElementsByTagName('*');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.tagName === 'VIDEO' || el.tagName === 'IFRAME') continue;
+      var cs = getComputedStyle(el);
+      if (cs.position !== 'absolute' && cs.position !== 'fixed') continue;
+      var r = el.getBoundingClientRect();
+      if (r.width < 16 || r.height < 16) continue;
+      if (r.top > H * 0.22 || r.left > W * 0.5 || r.height > H * 0.25 || r.width > W * 0.75) continue;
+      if (el.querySelector('video,iframe')) continue;
+      var inside = false;
+      for (var j = 0; j < out.length; j++) if (out[j].contains(el)) { inside = true; break; }
+      if (!inside) out.push(el);
+    }
+    return out;
+  }
+  function show(){
+    for (var i = 0; i < hidden.length; i++) hidden[i].classList.remove(CLS);
+    hidden = [];
+    clearTimeout(t);
+    t = setTimeout(function(){ addCss(); hidden = targets(); for (var i = 0; i < hidden.length; i++) hidden[i].classList.add(CLS); }, 4000);
+  }
+  ['keydown','mousemove','pointerdown','touchstart','focusin'].forEach(function(e){ addEventListener(e, show, true); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
+})();
+"""
