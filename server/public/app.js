@@ -725,21 +725,40 @@ async function renderIframePlayer(fileId) {
     <div class="iplayer-bar">
       <button class="btn small focusable" id="ip-back">← Volver</button>
       <div class="iplayer-title"><b>${esc(info.title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>
+      <button class="btn small ghost focusable" id="ip-shield" hidden></button>
       ${info.next ? `<a class="btn small focusable" href="#/ver/${esc(info.next.fileId)}" id="ip-next">Siguiente ›</a>` : ''}
     </div>
     <div class="iplayer-frame" id="ip-frame"></div>
     ${players.length > 1 ? `<div class="iplayer-servers">${players.map((x, i) => `<button class="chip focusable${i === pick ? ' on' : ''}" data-i="${i}">${esc(x.name)}</button>`).join('')}</div>` : ''}
   </div>`;
-  const load = (i) => {
+  // Protección contra ventanas emergentes y redirecciones de publicidad: el reproductor va "aislado"
+  // (puede reproducir, pero no abrir ventanas ni cambiar de página). Algunos servicios no lo aceptan:
+  // para esos hay un botón que lo carga sin aislar (y se recuerda para ese servicio).
+  const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
+  const unsafeHosts = () => { try { return JSON.parse(localStorage.getItem('playerNoSandbox') || '[]'); } catch { return []; } };
+  const load = (i, noSandbox) => {
     pick = i;
     const p = players[i];
-    $('#ip-frame').innerHTML = p ? `<iframe src="${esc(p.url)}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin" loading="eager"></iframe>`
+    const host = p ? hostOf(p.url) : '';
+    const open = noSandbox || unsafeHosts().includes(host);
+    const sandbox = open ? '' : ' sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"';
+    $('#ip-frame').innerHTML = p ? `<iframe src="${esc(p.url)}"${sandbox} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin" loading="eager"></iframe>`
       : '<div class="empty">Este título aún no tiene reproductor.</div>';
+    const fb = $('#ip-shield');
+    if (fb) { fb.hidden = !p; fb.textContent = open ? '🛡️ Activar bloqueo de anuncios' : '¿No carga? Probar sin bloqueo'; fb.dataset.open = open ? '1' : ''; }
     $$('.iplayer-servers .chip').forEach((b) => b.classList.toggle('on', +b.dataset.i === i));
     try { if (p) localStorage.setItem('playerHost', p.name); } catch {}
   };
   load(pick);
   $('.iplayer-servers')?.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) load(+b.dataset.i); });
+  $('#ip-shield').onclick = (e) => {
+    const host = hostOf(players[pick].url);
+    let list = unsafeHosts();
+    if (e.currentTarget.dataset.open) { list = list.filter((h) => h !== host); toast('Bloqueo de anuncios activado'); }
+    else { list = [...new Set([...list, host])]; toast('Cargado sin bloqueo para ' + host); }
+    try { localStorage.setItem('playerNoSandbox', JSON.stringify(list)); } catch {}
+    load(pick);
+  };
   $('#ip-back').onclick = () => { if (EMBED) return location.replace('#/'); if (state.depth > 0) history.back(); else go('/t/' + info.titleId); };
   // Se apunta como "visto" para Seguir viendo (el vídeo de otro servicio no informa del minuto)
   if (info.type === 'series') api('/api/progress', { method: 'POST', body: { fileId, t: 1, d: 100 } }).catch(() => {});
