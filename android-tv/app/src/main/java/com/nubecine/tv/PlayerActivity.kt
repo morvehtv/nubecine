@@ -1,0 +1,286 @@
+package com.nubecine.tv
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+
+/**
+ * Reproductor de la app. Pide al servidor los reproductores del vídeo y abre el elegido
+ * (en castellano si lo hay) a pantalla completa. Encima, una barra propia que se esconde sola:
+ * Volver, título, VIP, Siguiente y la lista de servidores.
+ */
+class PlayerActivity : Activity() {
+    private lateinit var root: FrameLayout
+    private var web: WebView? = null
+    private lateinit var topBar: LinearLayout
+    private lateinit var bottomBar: HorizontalScrollView
+    private lateinit var servers: LinearLayout
+    private lateinit var titleView: TextView
+    private lateinit var subView: TextView
+    private var vipBtn: TextView? = null
+    private var nextBtn: TextView? = null
+    private var customView: View? = null
+    private var customCallback: WebChromeClient.CustomViewCallback? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideBars = Runnable { setBars(false) }
+    private var barsOn = true
+    private var players: List<Pair<String, String>> = emptyList()
+    private var pick = 0
+    private var nextFile: String? = null
+    private val fileId by lazy { intent.getStringExtra("fileId").orEmpty() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        App.immersive(this)
+        if (!App.isTv(this)) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        setContentView(root)
+        buildBars()
+        titleView.text = "Cargando…"
+        Api.run({ Api.getJson("/api/play/$fileId") }, ::start) { e ->
+            Toast.makeText(this, "No se pudo abrir: ${e.message}", Toast.LENGTH_LONG).show(); finish()
+        }
+    }
+
+    private fun d(v: Number) = Ui.dp(this, v)
+
+    private fun buildBars() {
+        topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(d(24), d(18), d(24), d(28))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE6000000.toInt(), 0x00000000))
+        }
+        topBar.addView(Ui.button(this, "←  Volver") { finish() })
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(18), 0, d(18), 0) }
+        titleView = Ui.text(this, "", 20f, Color.WHITE, true).apply { maxLines = 1 }
+        subView = Ui.text(this, "", 14f, Ui.MUTED).apply { maxLines = 1 }
+        titles.addView(titleView); titles.addView(subView)
+        topBar.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        vipBtn = Ui.button(this, vipLabel()) {
+            AdBlock.setVip(this, !AdBlock.vip); vipBtn?.text = vipLabel()
+            Toast.makeText(this, if (AdBlock.vip) "👑 Modo VIP: sin anuncios" else "Modo VIP desactivado", Toast.LENGTH_SHORT).show()
+            load(pick)
+        }
+        topBar.addView(vipBtn, Ui.llp(-2, -2, d(10)))
+        root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+
+        servers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(d(24), d(28), d(24), d(18)) }
+        bottomBar = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xE6000000.toInt(), 0x00000000))
+            addView(servers)
+        }
+        root.addView(bottomBar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+    }
+
+    private fun vipLabel() = if (AdBlock.vip) "👑 VIP" else "VIP: no"
+
+    private fun start(info: JSONObject) {
+        val title = info.optString("title")
+        titleView.text = title
+        subView.text = when {
+            info.optBoolean("saga") -> "Película ${info.optInt("episode")}"
+            info.optString("type") == "series" -> "T${info.optInt("season")} · E${info.optInt("episode")}" +
+                info.optString("episodeName").takeIf { it.isNotBlank() && it != "null" }?.let { " — $it" }.orEmpty()
+            else -> ""
+        }
+        val arr = info.optJSONArray("players")
+        players = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull {
+            val o = arr.optJSONObject(it) ?: return@mapNotNull null
+            o.optString("name") to o.optString("url")
+        }.filter { it.second.startsWith("http") }
+        if (players.isEmpty()) { titleView.text = "$title — aún no tiene reproductor"; return }
+        // Siempre se empieza por un servidor en castellano (nunca «Latino»)
+        val cast = Regex("castellano|espa[ñn]ol|españa|\\bes\\b|\\bcast\\b|\\besp\\b", RegexOption.IGNORE_CASE)
+        val notCast = Regex("latin|\\blat\\b|mx|sub", RegexOption.IGNORE_CASE)
+        pick = players.indexOfFirst { cast.containsMatchIn(it.first + " " + it.second) && !notCast.containsMatchIn(it.first) }.coerceAtLeast(0)
+        if (players.none { cast.containsMatchIn(it.first + " " + it.second) }) {
+            val last = App.prefs(this).getString("playerHost", null)
+            players.indexOfFirst { it.first == last }.takeIf { it >= 0 }?.let { pick = it }
+        }
+        servers.removeAllViews()
+        if (players.size > 1) players.forEachIndexed { i, p ->
+            servers.addView(Ui.button(this, p.first.ifBlank { "Servidor ${i + 1}" }) { load(i); showBars(false) }, Ui.llp(-2, -2, 0, 0, d(10)))
+        }
+        val next = info.optJSONObject("next")
+        nextFile = next?.optString("fileId")?.takeIf { it.isNotBlank() }
+        if (nextFile != null) {
+            nextBtn = Ui.button(this, "Siguiente ›") { playNext() }
+            topBar.addView(nextBtn, Ui.llp(-2, -2, d(10)))
+        }
+        // Se apunta como "visto" para Seguir viendo (el vídeo de otro servicio no informa del minuto)
+        if (info.optString("type") == "series") Api.run({ Api.postJson("/api/progress", JSONObject().put("fileId", fileId).put("t", 1).put("d", 100)) }, {})
+        createWeb()
+        load(pick)
+        showBars(false)
+    }
+
+    private fun playNext() {
+        val n = nextFile ?: return
+        startActivity(Intent(this, PlayerActivity::class.java).putExtra("fileId", n))
+        finish()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createWeb() {
+        val view = WebView(this)
+        web = view
+        root.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
+        view.setBackgroundColor(Color.BLACK)
+        view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        if (android.os.Build.VERSION.SDK_INT >= 26) view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        with(view.settings) {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            if (android.os.Build.VERSION.SDK_INT >= 23) offscreenPreRaster = true
+            userAgentString = "$userAgentString NubeCineApp/1.0" + (if (App.isTv(this@PlayerActivity)) " Android TV" else "")
+        }
+        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try { WebViewCompat.addDocumentStartJavaScript(view, HIDE_BAR_JS, setOf("*")) } catch (_: Exception) {}
+        }
+        val home = Uri.parse(Api.base).host
+        view.webViewClient = object : WebViewClient() {
+            // La publicidad no puede llevarse el reproductor a otra página
+            override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean = req.isForMainFrame
+            override fun shouldInterceptRequest(v: WebView, req: WebResourceRequest): WebResourceResponse? {
+                val accept = req.requestHeaders?.entries?.firstOrNull { it.key.equals("Accept", true) }?.value
+                return if (AdBlock.isAd(req.url, home, accept)) AdBlock.empty() else null
+            }
+        }
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(v: View, callback: CustomViewCallback) {
+                if (customView != null) { callback.onCustomViewHidden(); return }
+                customView = v; customCallback = callback
+                root.addView(v, 1, FrameLayout.LayoutParams(-1, -1))
+            }
+            override fun onHideCustomView() {
+                val v = customView ?: return
+                root.removeView(v); customView = null; customCallback = null
+            }
+            // Ventanas emergentes de publicidad: no se abren
+            override fun onCreateWindow(v: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean = false
+        }
+    }
+
+    private fun load(i: Int) {
+        val p = players.getOrNull(i) ?: return
+        pick = i
+        App.prefs(this).edit().putString("playerHost", p.first).apply()
+        for (k in 0 until servers.childCount) (servers.getChildAt(k) as? TextView)?.let {
+            it.alpha = if (k == i) 1f else 0.6f
+        }
+        val src = p.second.replace("\"", "%22")
+        val html = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style></head>
+<body><iframe src="$src" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin"></iframe></body></html>"""
+        // Se carga "desde" la web del servidor, para que los reproductores vean la misma procedencia que en la web
+        web?.loadDataWithBaseURL(Api.base + "/", html, "text/html", "utf-8", null)
+    }
+
+    // ---------- Barra propia (se esconde sola a los 5 s) ----------
+    private fun setBars(on: Boolean) {
+        barsOn = on
+        for (v in listOf(topBar, bottomBar)) v.animate().alpha(if (on) 1f else 0f).setDuration(250).start()
+        topBar.visibility = View.VISIBLE; bottomBar.visibility = View.VISIBLE
+        if (!on) {
+            handler.postDelayed({ if (!barsOn) { topBar.visibility = View.INVISIBLE; bottomBar.visibility = View.INVISIBLE; web?.requestFocus() } }, 260)
+        }
+    }
+
+    private fun showBars(focus: Boolean) {
+        setBars(true)
+        if (focus) (servers.getChildAt(pick) ?: topBar.getChildAt(0))?.requestFocus()
+        handler.removeCallbacks(hideBars)
+        handler.postDelayed(hideBars, 5000)
+    }
+
+    /** "Toque" en el centro: pulsa el ▶ de los reproductores de otros servicios */
+    private fun tapCenter() {
+        val target: View = customView ?: web ?: return
+        val x = target.width / 2f; val y = target.height / 2f
+        val t = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, x, y, 0)
+        target.dispatchTouchEvent(down); target.dispatchTouchEvent(up)
+        down.recycle(); up.recycle()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_DOWN && !barsOn) showBars(false)
+        else if (barsOn) { handler.removeCallbacks(hideBars); handler.postDelayed(hideBars, 5000) }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val up = event.action == KeyEvent.ACTION_UP
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (up) {
+                when {
+                    customView != null -> customCallback?.onCustomViewHidden()
+                    barsOn -> setBars(false)
+                    else -> finish()
+                }
+            }
+            return true
+        }
+        if (barsOn) {
+            // Con la barra a la vista, el mando se mueve por sus botones
+            handler.removeCallbacks(hideBars); handler.postDelayed(hideBars, 5000)
+            if (event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) { if (up) playNext(); return true }
+            return super.dispatchKeyEvent(event)
+        }
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (up) tapCenter(); return true
+            }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
+                if (up) showBars(true); return true
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { if (up) playNext(); return true }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) App.immersive(this)
+    }
+
+    override fun onPause() { super.onPause(); web?.onPause() }
+    override fun onResume() { super.onResume(); web?.onResume() }
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        web?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
+        super.onDestroy()
+    }
+}
