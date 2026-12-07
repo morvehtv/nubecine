@@ -76,7 +76,7 @@ object Ui {
         LinearLayout.LayoutParams(w, h).apply { setMargins(l, t, r, b) }
 
     /** Póster: imagen 2:3 con borde azul y zoom al recibir el foco */
-    fun poster(c: Context, t: Title, width: Int, wide: Boolean = false, sub: String? = null, onClick: () -> Unit): View {
+    fun poster(c: Context, t: Title, width: Int, wide: Boolean = false, sub: String? = null, onFocus: ((View) -> Unit)? = null, onClick: () -> Unit): View {
         val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; isFocusable = true; isClickable = true }
         val h = if (wide) width * 9 / 16 else width * 3 / 2
         val frame = FrameLayout(c).apply { background = rect(BG3, dp(c, 6).toFloat()); clipToOutline = true; setPadding(dp(c, 3), dp(c, 3), dp(c, 3), dp(c, 3)) }
@@ -99,6 +99,7 @@ object Ui {
             v.translationZ = if (f) 10f else 0f
             frame.background = if (f) rect(BG3, dp(c, 6).toFloat(), dp(c, 3), ACCENT) else rect(BG3, dp(c, 6).toFloat())
             label.setTextColor(if (f) Color.WHITE else 0xFFCFD5E1.toInt())
+            if (f) onFocus?.invoke(v)
         }
         box.setOnClickListener { onClick() }
         return box

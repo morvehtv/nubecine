@@ -135,69 +135,61 @@ class MainActivity : Activity() {
         side = tv || resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
         root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
         page = FrameLayout(this)
-        val collapsed = d(84)
-        root.addView(page, FrameLayout.LayoutParams(-1, -1).apply {
-            if (side) leftMargin = collapsed else bottomMargin = d(64)
-        })
+        // Tele: pestañas arriba y el contenido a toda pantalla por detrás. Móvil: pestañas abajo.
+        root.addView(page, FrameLayout.LayoutParams(-1, -1).apply { if (!side) bottomMargin = d(64) })
         setContentView(root)
     }
 
     private fun buildNav() {
         if (nav != null) return
         navItems.clear()
-        val items = listOf("home" to ("⌂" to "Inicio"), "cats" to ("▦" to "Categorías"), "mylist" to ("♥" to "Mi lista"),
+        val items = if (side) listOf("home" to ("" to "Inicio"), "movies" to ("" to "Películas"), "series" to ("" to "Series"),
+            "cats" to ("" to "Categorías"), "mylist" to ("" to "Mi lista"), "search" to ("⌕" to "Buscar"), "settings" to ("⚙" to ""))
+        else listOf("home" to ("⌂" to "Inicio"), "cats" to ("▦" to "Categorías"), "mylist" to ("♥" to "Mi lista"),
             "search" to ("⌕" to "Buscar"), "settings" to ("⚙" to "Ajustes"))
         val bar = LinearLayout(this).apply {
-            orientation = if (side) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = if (side) Gravity.CENTER_VERTICAL else Gravity.CENTER
-            setPadding(d(12), d(20), d(12), d(20))
-            background = if (side) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFA050608.toInt(), 0xE6050608.toInt()))
+            if (side) setPadding(d(48), d(20), d(48), d(14)) else setPadding(d(12), d(6), d(12), d(6))
+            background = if (side) GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE6050608.toInt(), 0x00050608))
             else Ui.rect(0xF5050608.toInt(), 0f)
         }
-        if (side) bar.addView(Ui.text(this, "N", 26f, Ui.ACCENT, true).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(d(60), d(60)).apply { bottomMargin = d(30) })
+        if (side) bar.addView(Ui.text(this, "NubeCine", 22f, Ui.ACCENT, true), Ui.llp(-2, -2, 0, 0, d(28)))
         for ((key, v) in items) {
             val item = LinearLayout(this).apply {
                 orientation = if (side) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                gravity = if (side) Gravity.CENTER_VERTICAL else Gravity.CENTER
+                gravity = Gravity.CENTER
                 isFocusable = true; isClickable = true
-                setPadding(d(16), d(12), d(16), d(12))
-                background = Ui.focusBg(this@MainActivity, Color.TRANSPARENT, Color.WHITE, 10, ring = false)
+                if (side) setPadding(d(18), d(8), d(18), d(8)) else setPadding(d(8), d(6), d(8), d(6))
+                background = Ui.focusBg(this@MainActivity, Color.TRANSPARENT, Color.WHITE, if (side) 22 else 10, ring = false)
             }
-            val icon = Ui.text(this, v.first, if (side) 24f else 20f, Ui.MUTED, true).apply { gravity = Gravity.CENTER }
-            val label = Ui.text(this, v.second, if (side) 18f else 11f, Ui.MUTED, true).apply { maxLines = 1 }
-            item.addView(icon, LinearLayout.LayoutParams(d(28), -2))
-            item.addView(label, if (side) Ui.llp(-2, -2, d(18)) else Ui.llp(-2, -2))
-            if (side) label.visibility = View.GONE
+            val icon = Ui.text(this, v.first, if (side) 18f else 20f, Ui.MUTED, true).apply { gravity = Gravity.CENTER }
+            val label = Ui.text(this, v.second, if (side) 17f else 11f, Ui.MUTED, true).apply { maxLines = 1 }
+            item.addView(icon, LinearLayout.LayoutParams(-2, -2))
+            item.addView(label, if (side && v.first.isNotEmpty() && v.second.isNotEmpty()) Ui.llp(-2, -2, d(6)) else Ui.llp(-2, -2))
+            if (v.first.isEmpty()) icon.visibility = View.GONE
+            if (v.second.isEmpty()) label.visibility = View.GONE
             item.setOnClickListener { show(key) }
-            item.setOnFocusChangeListener { _, f ->
-                val active = key == current
-                icon.setTextColor(if (f) Color.BLACK else if (active) Color.WHITE else Ui.MUTED)
-                label.setTextColor(if (f) Color.BLACK else if (active) Color.WHITE else Ui.MUTED)
-                if (side) handler.post { expandNav(navItems.any { it.second.hasFocus() }) }
-            }
+            item.setOnFocusChangeListener { _, _ -> markNav() }
             navItems += key to item
-            bar.addView(item, if (side) Ui.llp(-1, -2, 0, d(4), 0, d(4)) else LinearLayout.LayoutParams(0, -1, 1f))
+            bar.addView(item, if (side) Ui.llp(-2, -2, 0, 0, d(6)) else LinearLayout.LayoutParams(0, -1, 1f))
+            // En la tele, Ajustes va a la derecha del todo
+            if (side && key == "mylist") bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         }
         nav = bar
-        root.addView(bar, if (side) FrameLayout.LayoutParams(d(84), -1, Gravity.START) else FrameLayout.LayoutParams(-1, d(64), Gravity.BOTTOM))
+        root.addView(bar, if (side) FrameLayout.LayoutParams(-1, -2, Gravity.TOP) else FrameLayout.LayoutParams(-1, d(64), Gravity.BOTTOM))
     }
 
     private var navOpen = false
-    private fun expandNav(open: Boolean) {
-        val bar = nav ?: return
-        if (open == navOpen) return
-        navOpen = open
-        bar.layoutParams = (bar.layoutParams as FrameLayout.LayoutParams).apply { width = d(if (open) 250 else 84) }
-        bar.elevation = if (open) d(16).toFloat() else 0f
-        for ((_, item) in navItems) item.getChildAt(1).visibility = if (open) View.VISIBLE else View.GONE
-    }
 
     private fun markNav() {
         for ((key, item) in navItems) {
-            val c = if (key == current) Color.WHITE else Ui.MUTED
-            (item.getChildAt(0) as TextView).setTextColor(if (item.hasFocus()) Color.BLACK else if (key == current) Ui.ACCENT else c)
-            (item.getChildAt(1) as TextView).setTextColor(if (item.hasFocus()) Color.BLACK else c)
+            val f = item.hasFocus(); val active = key == current || (key == "cats" && current == "section")
+            val c = if (f) Color.BLACK else if (active) Color.WHITE else Ui.MUTED
+            (item.getChildAt(0) as TextView).setTextColor(if (!f && active && !side) Ui.ACCENT else c)
+            (item.getChildAt(1) as TextView).setTextColor(c)
+            if (side && !f) item.background = if (active) Ui.rect(0x26FFFFFF, d(22).toFloat()) else Ui.focusBg(this, Color.TRANSPARENT, Color.WHITE, 22, ring = false)
+            if (side && f) item.background = Ui.rect(Color.WHITE, d(22).toFloat())
         }
     }
 
@@ -211,8 +203,12 @@ class MainActivity : Activity() {
         current = key
         markNav()
         page.removeAllViews()
+        // En la tele, Inicio/Películas/Series van a toda pantalla (la portada queda detrás de las pestañas)
+        if (side) (page.layoutParams as FrameLayout.LayoutParams).topMargin = if (key in listOf("home", "movies", "series")) 0 else d(76)
         when (key) {
-            "home" -> drawHome()
+            "home" -> if (side) drawHomeTv(null) else drawHome()
+            "movies" -> drawHomeTv("movie")
+            "series" -> drawHomeTv("series")
             "cats" -> drawSections()
             "section" -> drawGrid(arg ?: "", Catalog.newest(Catalog.items.filter { it.section == arg }))
             "mylist" -> drawGrid("Mi lista", Catalog.mylist, "Aún no has añadido nada a tu lista.")
@@ -274,17 +270,75 @@ class MainActivity : Activity() {
         return box
     }
 
-    private fun cardWidth() = if (side) d(150) else ((resources.displayMetrics.widthPixels - d(48)) / 3.3).toInt()
+    private fun cardWidth() = if (side) d(132) else ((resources.displayMetrics.widthPixels - d(48)) / 3.3).toInt()
 
     private fun addRow(col: LinearLayout, title: String, list: List<Title>, wide: Boolean = false, more: String? = null,
-                       sub: (Title) -> String? = { null }, click: ((Title) -> Unit)? = null) {
-        col.addView(Ui.text(this, title, 21f, Color.WHITE, true), Ui.llp(-2, -2, d(48), d(22), 0, d(4)))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(d(44), d(10), d(44), d(14)); clipChildren = false; clipToPadding = false }
+                       sub: (Title) -> String? = { null }, onCard: ((Title, View, View) -> Unit)? = null, click: ((Title) -> Unit)? = null) {
+        val block = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        block.addView(Ui.text(this, title, if (side) 20f else 21f, Color.WHITE, true), Ui.llp(-2, -2, d(48), d(if (side) 10 else 22), 0, d(2)))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(d(42), d(12), d(48), d(16)); clipChildren = false; clipToPadding = false }
         val w = if (wide) (cardWidth() * 1.75).toInt() else cardWidth()
-        for (t in list) row.addView(Ui.poster(this, t, w, wide, sub(t)) { (click ?: { x -> open(x) })(t) }, Ui.llp(-2, -2, d(6), 0, d(6)))
+        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; isFocusable = false }
+        for (t in list) row.addView(Ui.poster(this, t, w, wide, sub(t), onFocus = { v ->
+            // La carátula marcada se queda a la izquierda (estilo Google TV)
+            if (side) hs.smoothScrollTo((v.left - d(42)).coerceAtLeast(0), 0)
+            onCard?.invoke(t, v, block)
+        }) { (click ?: { x -> open(x) })(t) }, Ui.llp(-2, -2, d(6), 0, d(6)))
         if (more != null) row.addView(Ui.button(this, "Ver todo  ›") { show("section", more) }, Ui.llp(-2, -2, d(10), d(80)))
-        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(row) }
-        col.addView(hs, LinearLayout.LayoutParams(-1, -2))
+        hs.addView(row)
+        block.addView(hs, LinearLayout.LayoutParams(-1, -2))
+        col.addView(block, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    // ---------- Inicio en la tele (estilo Google TV): fondo y ficha del título marcado, filas debajo ----------
+    private fun drawHomeTv(type: String?) {
+        val all = Catalog.newest(Catalog.items.filter { type == null || it.type == type })
+        val screenH = resources.displayMetrics.heightPixels
+        val screenW = resources.displayMetrics.widthPixels
+        val bg = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        page.addView(bg, FrameLayout.LayoutParams(-1, (screenH * 0.78).toInt(), Gravity.TOP or Gravity.END))
+        page.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF050608.toInt(), 0xD9050608.toInt(), 0x40050608, 0x00050608)) }, FrameLayout.LayoutParams(-1, -1))
+        page.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xFF050608.toInt(), 0xFF050608.toInt(), 0x00050608)) }, FrameLayout.LayoutParams(-1, (screenH * 0.62).toInt(), Gravity.BOTTOM))
+        if (all.isEmpty()) {
+            page.addView(Ui.text(this, "Todavía no hay títulos.", 18f, Ui.MUTED), FrameLayout.LayoutParams(-2, -2).apply { leftMargin = d(48); topMargin = d(110) }); return
+        }
+        // Ficha del título marcado
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tTitle = Ui.text(this, "", 38f, Color.WHITE, true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setShadowLayer(16f, 0f, 3f, Color.BLACK) }
+        val tMeta = Ui.text(this, "", 15f, 0xFFC9D0DC.toInt())
+        val tOver = Ui.text(this, "", 15f, 0xFFDDE2EA.toInt()).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(0f, 1.2f) }
+        info.addView(tTitle, LinearLayout.LayoutParams((screenW * 0.55).toInt(), -2))
+        info.addView(tMeta, Ui.llp(-2, -2, 0, d(6)))
+        info.addView(tOver, LinearLayout.LayoutParams((screenW * 0.45).toInt(), -2).apply { topMargin = d(10) })
+        page.addView(info, FrameLayout.LayoutParams(-2, -2).apply { leftMargin = d(48); topMargin = d(92) })
+        var shown: Title? = null
+        val showInfo = Runnable {
+            val t = shown ?: return@Runnable
+            tTitle.text = t.name
+            tMeta.text = listOfNotNull(t.year.takeIf { it.isNotBlank() }, if (t.isSeries) (if (t.saga) "Saga" else "Serie") else "Película",
+                t.genres.take(3).joinToString(", ").takeIf { it.isNotBlank() }, t.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }).joinToString("  ·  ")
+            tOver.text = t.overview
+            Img.load(bg, Api.img(t.backdrop ?: t.poster, true), screenW)
+        }
+        fun pick(t: Title) { shown = t; handler.removeCallbacks(showInfo); handler.postDelayed(showInfo, 220) }
+        pick(all.firstOrNull { it.backdrop != null } ?: all.first())
+
+        // Filas en la mitad de abajo; la fila marcada sube arriba del todo
+        val rowsH = (screenH * 0.5).toInt()
+        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipChildren = false; isFocusable = false }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, rowsH); clipChildren = false; clipToPadding = false }
+        scroll.addView(col)
+        page.addView(scroll, FrameLayout.LayoutParams(-1, rowsH, Gravity.BOTTOM))
+        val onCard: (Title, View, View) -> Unit = { t, _, block -> pick(t); scroll.smoothScrollTo(0, block.top) }
+        if (type == null && Catalog.cont.isNotEmpty()) addRow(col, "Seguir viendo", Catalog.cont, wide = true, sub = { t ->
+            if (t.isSeries && !t.saga) "T${t.season}:E${t.episode}" else null }, onCard = onCard) { t -> t.fileId?.let(::play) ?: open(t) }
+        if (type == null && Catalog.mylist.isNotEmpty()) addRow(col, "Mi lista", Catalog.mylist, onCard = onCard)
+        addRow(col, "Novedades", all.take(20), onCard = onCard)
+        for (s in Catalog.sections) {
+            val list = Catalog.newest(Catalog.items.filter { it.section == s && (type == null || it.type == type) })
+            if (list.isNotEmpty()) addRow(col, s, list.take(24), more = if (list.size > 24) s else null, onCard = onCard)
+        }
+        handler.post { (col.getChildAt(0) as? ViewGroup)?.let { b -> ((b.getChildAt(1) as? ViewGroup)?.getChildAt(0) as? ViewGroup)?.getChildAt(0)?.requestFocus() } }
     }
 
     // ---------- Categorías ----------
@@ -315,7 +369,7 @@ class MainActivity : Activity() {
     // ---------- Cuadrícula (una categoría, Mi lista, resultados de búsqueda) ----------
     private fun grid(list: List<Title>): RecyclerView {
         val w = cardWidth()
-        val avail = resources.displayMetrics.widthPixels - (if (side) d(84) else 0) - d(80)
+        val avail = resources.displayMetrics.widthPixels - d(80)
         val span = (avail / (w + d(14))).coerceAtLeast(2)
         val rv = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(this@MainActivity, span)
@@ -421,7 +475,7 @@ class MainActivity : Activity() {
     // ---------- Inicio de sesión ----------
     private fun showLogin() {
         nav?.let { root.removeView(it) }; nav = null
-        (page.layoutParams as FrameLayout.LayoutParams).apply { leftMargin = 0; bottomMargin = 0 }; page.requestLayout()
+        (page.layoutParams as FrameLayout.LayoutParams).apply { leftMargin = 0; topMargin = 0; bottomMargin = 0 }; page.requestLayout()
         page.removeAllViews()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(d(32), d(32), d(32), d(32))
@@ -459,16 +513,18 @@ class MainActivity : Activity() {
     }
 
     private fun buildShellAgain() {
-        (page.layoutParams as FrameLayout.LayoutParams).apply { if (side) leftMargin = d(84) else bottomMargin = d(64) }
+        (page.layoutParams as FrameLayout.LayoutParams).apply { if (!side) bottomMargin = d(64) }
         page.requestLayout()
     }
 
     // ---------- Mando y ciclo de vida ----------
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && nav != null) {
+        val bar = nav
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && bar != null) {
             if (event.action == KeyEvent.ACTION_UP) {
                 when {
-                    navOpen -> { expandNav(false); page.requestFocus(); page.findFocus() ?: show(current) }
+                    // Tele: Atrás primero sube a las pestañas (como en Google TV)
+                    side && !bar.hasFocus() -> (navItems.firstOrNull { it.first == current || (current == "section" && it.first == "cats") }?.second ?: navItems.first().second).requestFocus()
                     current != "home" -> show("home")
                     else -> finish()
                 }
@@ -489,7 +545,7 @@ class MainActivity : Activity() {
         periodicUpdate.run() // busca y descarga actualizaciones de la app
         // Al volver de una ficha o del reproductor: catálogo al día (Seguir viendo, Mi lista…)
         if (nav != null && System.currentTimeMillis() - Catalog.loadedAt > 30_000) {
-            Api.run({ Catalog.load() }, { if (current == "home" || current == "mylist") show(current) })
+            Api.run({ Catalog.load() }, { if (current in listOf("home", "movies", "series", "mylist")) show(current) })
         }
     }
 
