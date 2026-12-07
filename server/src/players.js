@@ -25,6 +25,13 @@ function toEmbed(href) {
   for (const [host, re, to] of EMBED_RULES) if (host.test(u.hostname) && re.test(u.pathname)) { u.pathname = u.pathname.replace(re, to); break; }
   // UnLimPlay: empezar siempre en castellano (su reproductor lo admite con ?ulp_lang=español)
   if (/(^|\.)unlimplay\./i.test(u.hostname)) u.searchParams.set('ulp_lang', 'español');
+  // StreamTube (API oficial por id de TMDB): castellano, arranque automático, sin ficha y con nuestro color
+  if (/(^|\.)streamtube\./i.test(u.hostname)) {
+    if (!u.searchParams.has('lang')) u.searchParams.set('lang', 'ESP');
+    u.searchParams.set('autoplay', '1'); u.searchParams.set('info', '0');
+    if (!u.searchParams.has('skin')) u.searchParams.set('skin', 'minimal');
+    if (!u.searchParams.has('color')) u.searchParams.set('color', '2f80ff');
+  }
   return u.href;
 }
 // Enlaces de reproductor: solo http(s); si no se da nombre, el del servicio (p. ej. "voe.sx")
@@ -44,6 +51,14 @@ function cleanPlayers(list) {
     if (out.length >= 10) break;
   }
   return out;
+}
+
+// Reproductor de StreamTube para un título con id de TMDB (película o capítulo)
+function streamtubeFor(t, e) {
+  if (!t || !t.tmdbId || t.saga) return null;
+  const id = String(t.tmdbId).replace(/\D/g, ''); if (!id) return null;
+  if (e) return e.season == null || e.episode == null ? null : `https://www.streamtube.nz/e/tv/${id}/${e.season}/${e.episode}`;
+  return t.type === 'movie' ? `https://www.streamtube.nz/e/movie/${id}` : null;
 }
 
 function install(ctx) {
@@ -177,4 +192,4 @@ function install(ctx) {
   return { rebuild, purgeCloud, sections: SECTIONS };
 }
 
-module.exports = { install, cleanPlayers, toEmbed, SECTIONS };
+module.exports = { streamtubeFor, install, cleanPlayers, toEmbed, SECTIONS };

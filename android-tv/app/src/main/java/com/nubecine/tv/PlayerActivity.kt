@@ -130,7 +130,17 @@ class PlayerActivity : Activity() {
         players = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull {
             val o = arr.optJSONObject(it) ?: return@mapNotNull null
             o.optString("name") to o.optString("url")
-        }.filter { it.second.startsWith("http") }
+        }.filter { it.second.startsWith("http") }.flatMap { p ->
+            // StreamTube: un botón por idioma (se cambia con el mando sin entrar en su menú)
+            if (!p.second.contains("streamtube", true)) listOf(p)
+            else listOf("ESP" to "Castellano", "LAT" to "Latino", "SUB" to "Subtitulado").map { (code, label) ->
+                "$label · StreamTube" to Uri.parse(p.second).buildUpon().clearQuery().apply {
+                    val src = Uri.parse(p.second)
+                    for (k in src.queryParameterNames) if (k != "lang") appendQueryParameter(k, src.getQueryParameter(k))
+                    appendQueryParameter("lang", code)
+                }.build().toString()
+            }
+        }
         if (players.isEmpty()) { titleView.text = "$title — aún no tiene reproductor"; return }
         // Siempre se empieza por un servidor en castellano (nunca «Latino»)
         val cast = Regex("castellano|espa[ñn]ol|españa|\\bes\\b|\\bcast\\b|\\besp\\b", RegexOption.IGNORE_CASE)
@@ -185,6 +195,9 @@ class PlayerActivity : Activity() {
         view.addJavascriptInterface(object {
             @android.webkit.JavascriptInterface fun tap() = runOnUiThread { tapCenter() }
             @android.webkit.JavascriptInterface fun log(m: String) = diag("js: $m")
+            // StreamTube avisa del minuto y del final del vídeo
+            @android.webkit.JavascriptInterface fun time(t: Double, d: Double) = runOnUiThread { onTime(t, d) }
+            @android.webkit.JavascriptInterface fun ended() = runOnUiThread { if (nextFile != null) playNext() }
         }, "NubePlayer")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             try {
@@ -218,6 +231,14 @@ class PlayerActivity : Activity() {
             // Ventanas emergentes de publicidad: no se abren
             override fun onCreateWindow(v: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean = false
         }
+    }
+
+    private var lastSave = 0L
+    private fun onTime(t: Double, d: Double) {
+        if (d <= 0 || System.currentTimeMillis() - lastSave < 15000) return
+        lastSave = System.currentTimeMillis()
+        val body = JSONObject().put("fileId", fileId).put("t", t).put("d", d)
+        Api.run({ Api.postJson("/api/progress", body) }, {})
     }
 
     private fun markServer(i: Int) {
@@ -298,7 +319,8 @@ class PlayerActivity : Activity() {
         val src = p.second.replace("\"", "%22")
         val html = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style></head>
-<body><iframe src="$src" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin"></iframe></body></html>"""
+<body><iframe src="$src" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin"></iframe>
+<script>addEventListener('message',function(e){var d=e.data;try{if(d&&d.type==='mm:time'&&window.NubePlayer)NubePlayer.time(+d.currentTime||0,+d.duration||0);else if(d==='mm:ended'&&window.NubePlayer)NubePlayer.ended();}catch(x){}});</script></body></html>"""
         // Se carga "desde" la web del servidor, para que los reproductores vean la misma procedencia que en la web
         web?.loadDataWithBaseURL(Api.base + "/", html, "text/html", "utf-8", null)
         handler.removeCallbacksAndMessages(AUTO); scheduleAutoPlay()
@@ -348,8 +370,10 @@ class PlayerActivity : Activity() {
                 val w = web ?: return@postAtTime
                 if (exo != null) return@postAtTime
                 // El primer intento puede "tocar" el ▶ grande; los siguientes solo arrancan el vídeo si está parado
-                if (n == 0) control("__nb_play")
+                val st = players.getOrNull(pick)?.second?.contains("streamtube", true) == true
+                if (n == 0 && !st) control("__nb_play")
                 else if (scripts) w.evaluateJavascript("window.__nbTry && window.__nbTry('__nb_play')", null)
+                if (n == 0 && st && scripts) w.evaluateJavascript("window.__nbTry && window.__nbTry('__nb_play')", null)
             }, AUTO, SystemClock.uptimeMillis() + ms)
         }
     }

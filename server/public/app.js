@@ -793,6 +793,15 @@ async function renderIframePlayer(fileId) {
     toast(on ? '👑 Modo VIP: sin anuncios' : 'Modo VIP desactivado'); load(pick); // se recarga el reproductor
   };
   $('#ip-back').onclick = () => { if (EMBED) return location.replace('#/'); if (state.depth > 0) history.back(); else go('/t/' + info.titleId); };
+  // StreamTube avisa del minuto (mm:time) y del final (mm:ended): Seguir viendo y siguiente capítulo
+  let lastSave = 0;
+  const onMsg = (ev) => {
+    const d = ev.data;
+    if (d && d.type === 'mm:time' && d.duration > 0 && Date.now() - lastSave > 15000) {
+      lastSave = Date.now(); api('/api/progress', { method: 'POST', body: { fileId, t: d.currentTime, d: d.duration } }).catch(() => {});
+    } else if (d === 'mm:ended' && info.next) location.hash = '#/ver/' + info.next.fileId;
+  };
+  window.addEventListener('message', onMsg);
   // Se apunta como "visto" para Seguir viendo (el vídeo de otro servicio no informa del minuto)
   if (info.type === 'series') api('/api/progress', { method: 'POST', body: { fileId, t: 1, d: 100 } }).catch(() => {});
   // Al salir del reproductor se quita la pantalla completa (salvo si se pasa al siguiente episodio)
@@ -808,6 +817,7 @@ async function renderIframePlayer(fileId) {
   };
   if (window.NubeTV) window.showPlayerBar(false);
   cleanup = () => {
+    window.removeEventListener('message', onMsg);
     clearTimeout(barT); window.showPlayerBar = null;
     try { window.NubeTV && window.NubeTV.iframeMode && window.NubeTV.iframeMode(false); } catch {}
     if (!location.hash.startsWith('#/ver/')) exitFull();
