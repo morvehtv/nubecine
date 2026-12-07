@@ -1246,8 +1246,14 @@ function titleEditor(t) {
     <div class="field"><label>Fondo (https)</label><input class="input focusable" name="backdropUrl" value="${esc(m.backdropUrl || '')}"></div></div>
     <div class="field" id="f-movie"><label>Códigos iframe de los reproductores (uno por servidor; opcional «Nombre | » delante)</label>
       <textarea class="input focusable" name="players" rows="4" placeholder="&lt;iframe src=&quot;https://lplaygo.com/e/xxxx&quot; …&gt;&lt;/iframe&gt;&#10;Byse | &lt;iframe src=&quot;https://bysekoze.com/e/yyyy&quot; …&gt;&lt;/iframe&gt;">${esc(t.type === 'movie' ? (t.players || []).map(playerText).join('\n') : '')}</textarea></div>
-    <div class="field" id="f-series"><label>Episodios: un enlace o código iframe por línea, en orden (1.º = episodio 1, 2.º = episodio 2…). Para elegir el episodio pon «1x05» delante; para otro servidor del mismo episodio, repite «1x05». Si el enlace es del tipo …/tv/ID/1/1, basta con uno.</label>
-      <textarea class="input focusable" name="episodes" rows="8" placeholder="1x01 &lt;iframe src=&quot;https://lplaygo.com/e/aaaa&quot; …&gt;&lt;/iframe&gt;&#10;1x01 Byse | &lt;iframe src=&quot;https://bysekoze.com/e/bbbb&quot; …&gt;&lt;/iframe&gt;&#10;1x02 &lt;iframe src=&quot;https://lplaygo.com/e/cccc&quot; …&gt;&lt;/iframe&gt;">${esc(epText)}</textarea>
+    <div class="field" id="f-series"><label>Capítulos</label>
+      <div class="hint" style="margin:0 0 8px">Busca la serie en TMDB y aparecen sus temporadas y capítulos. En cada capítulo pega su código iframe o enlace (si tiene varios servidores, uno por línea; opcional «Nombre | » delante).</div>
+      <div class="tabs" id="ep-seasons" style="flex-wrap:wrap;gap:6px"></div>
+      <div class="ep-list" id="ep-list"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn small focusable" id="ep-add-ep">+ Capítulo</button><button type="button" class="btn small ghost focusable" id="ep-add-season">+ Temporada</button></div>
+      <details style="margin-top:12px"><summary class="muted" style="cursor:pointer">Pegar todos de golpe (avanzado)</summary>
+        <div class="hint">Un enlace o código por línea, en orden; «1x05» delante para elegir el capítulo. Si el enlace es del tipo …/tv/ID/1/1, basta con uno.</div>
+        <textarea class="input focusable" name="episodes" rows="5" placeholder="1x01 &lt;iframe src=&quot;https://lplaygo.com/e/aaaa&quot; …&gt;&lt;/iframe&gt;"></textarea></details>
       <div class="hint" id="seasons-hint"></div></div>
     <input type="hidden" name="tmdbId" value="${esc(t.tmdbId || '')}">
     <div class="error" id="terr"></div>
@@ -1262,6 +1268,41 @@ function titleEditor(t) {
   f.section.addEventListener('change', () => { f.section.dataset.touched = '1'; });
   f.querySelectorAll('[name=type]').forEach((r) => r.addEventListener('change', showType));
   showType();
+
+  // ---- Capítulos separados: uno por fila, con su propio cuadro para el reproductor ----
+  const eps = {}; // { temporada: { capítulo: { name, text } } }
+  for (const sn of Object.keys(t.seasons || {})) for (const e of t.seasons[sn]) {
+    ((eps[e.season] = eps[e.season] || {})[e.episode] = { name: e.name || '', text: (e.players || []).map(playerText).join('\n') });
+  }
+  let curSeason = +Object.keys(eps).sort((a, b) => a - b)[0] || 1;
+  const namesLoaded = {};
+  const drawSeasons = () => {
+    const list = Object.keys(eps).map(Number).sort((a, b) => a - b);
+    d.querySelector('#ep-seasons').innerHTML = list.map((n) => `<button type="button" class="chip focusable${n === curSeason ? ' on' : ''}" data-season="${n}">Temporada ${n}</button>`).join('');
+  };
+  const drawEps = () => {
+    const list = eps[curSeason] || {};
+    const nums = Object.keys(list).map(Number).sort((a, b) => a - b);
+    d.querySelector('#ep-list').innerHTML = nums.length ? nums.map((n) => `<div class="ep-row"><div class="ep-n">${curSeason}x${pad(n)}</div><div style="flex:1;min-width:0">
+      <div class="ep-name">${esc(list[n].name || 'Capítulo ' + n)}</div>
+      <textarea class="input focusable" rows="2" data-ep="${n}" placeholder="&lt;iframe src=&quot;https://…&quot;&gt;&lt;/iframe&gt;">${esc(list[n].text || '')}</textarea></div></div>`).join('')
+      : '<p class="muted">Busca la serie en TMDB o pulsa «+ Capítulo».</p>';
+  };
+  const loadNames = async (sn) => {
+    if (!f.tmdbId.value || namesLoaded[sn]) return; namesLoaded[sn] = true;
+    try { const r = await api(`/api/admin/tmdb/tv/${f.tmdbId.value}/season/${sn}`); for (const x of r) { const e = ((eps[sn] = eps[sn] || {})[x.episode] = eps[sn][x.episode] || { name: '', text: '' }); if (x.name) e.name = x.name; } if (sn === curSeason) drawEps(); } catch {}
+  };
+  const fillFromTmdb = (info) => {
+    for (const sn of info || []) { const m2 = (eps[sn.season] = eps[sn.season] || {}); for (let n = 1; n <= sn.episodes; n++) m2[n] = m2[n] || { name: '', text: '' }; }
+    if (!eps[curSeason]) curSeason = +Object.keys(eps).sort((a, b) => a - b)[0] || 1;
+    drawSeasons(); drawEps(); loadNames(curSeason);
+  };
+  d.querySelector('#ep-seasons').addEventListener('click', (e) => { const b = e.target.closest('[data-season]'); if (!b) return; curSeason = +b.dataset.season; drawSeasons(); drawEps(); loadNames(curSeason); });
+  d.querySelector('#ep-list').addEventListener('input', (e) => { const ta = e.target.closest('[data-ep]'); if (ta) eps[curSeason][+ta.dataset.ep].text = ta.value; });
+  d.querySelector('#ep-add-ep').onclick = () => { const m2 = (eps[curSeason] = eps[curSeason] || {}); const n = Math.max(0, ...Object.keys(m2).map(Number)) + 1; m2[n] = { name: '', text: '' }; drawSeasons(); drawEps(); const ta = d.querySelector(`[data-ep="${n}"]`); if (ta) ta.focus(); };
+  d.querySelector('#ep-add-season').onclick = () => { const n = Math.max(0, ...Object.keys(eps).map(Number)) + 1; eps[n] = { 1: { name: '', text: '' } }; curSeason = n; drawSeasons(); drawEps(); loadNames(n); };
+  drawSeasons(); drawEps();
+  if (edit && t.type === 'series' && t.tmdbId) api('/api/admin/tmdb/tv/' + t.tmdbId).then((x) => { seasonsInfo = x.seasons || null; fillFromTmdb(seasonsInfo); }).catch(() => {});
   d.querySelector('[data-close]').onclick = () => d.remove();
   const tb = d.querySelector('#tbtn');
   if (tb) {
@@ -1282,6 +1323,7 @@ function titleEditor(t) {
         f.elements.title.value = x.title || ''; f.year.value = x.year || ''; f.rating.value = x.rating || ''; f.genres.value = (x.genres || []).join(', ');
         f.overview.value = x.overview || ''; f.posterUrl.value = x.posterUrl || ''; f.backdropUrl.value = x.backdropUrl || ''; f.tmdbId.value = x.tmdbId;
         seasonsInfo = x.seasons || null;
+        if (typeOf() === 'series') fillFromTmdb(seasonsInfo);
         d.querySelector('#seasons-hint').textContent = seasonsInfo ? 'Temporadas en TMDB: ' + seasonsInfo.map((s) => `T${s.season} (${s.episodes} ep.)`).join(' · ') : '';
         d.querySelector('#tres').innerHTML = `<span class="muted">Seleccionado: <b>${esc(x.title)}</b></span>`;
       } catch (err) { toast(err.message); }
@@ -1312,6 +1354,8 @@ function titleEditor(t) {
         if (sn && cur.e >= sn.episodes && (seasonsInfo || []).some((x) => x.season === cur.s + 1)) return (cur = { s: cur.s + 1, e: 1 });
         return (cur = { s: cur.s, e: cur.e + 1 });
       };
+      // Lo pegado en cada capítulo
+      for (const sn of Object.keys(eps)) for (const n of Object.keys(eps[sn])) for (const l of lines(eps[sn][n].text)) add(+sn, +n, playerLine(l));
       for (const l of lines(v.episodes)) {
         const mm = l.match(/^(\d+)\s*[xX×]\s*(\d+)\s+(.+)$/);
         if (mm) { add(+mm[1], +mm[2], playerLine(mm[3])); cur = { s: +mm[1], e: +mm[2] }; continue; }
@@ -1335,7 +1379,7 @@ function titleEditor(t) {
           try { const eps = await api(`/api/admin/tmdb/tv/${body.tmdbId}/season/${s}`); for (const x of body.episodes) if (x.season === s) { const hit = eps.find((y) => y.episode === x.episode); if (hit && hit.name) x.name = hit.name; } } catch {}
         }
       }
-      for (const x of body.episodes) if (!x.name) x.name = old[`${x.season}x${x.episode}`] || null;
+      for (const x of body.episodes) if (!x.name) x.name = (eps[x.season] && eps[x.season][x.episode] && eps[x.season][x.episode].name) || old[`${x.season}x${x.episode}`] || null;
     }
     try { await api('/api/admin/manual', { method: 'POST', body }); d.remove(); toast(edit ? 'Guardado' : 'Añadido a la web'); state.sections = null; renderAdmin('contenido'); }
     catch (er) { err.textContent = er.message; }

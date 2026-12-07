@@ -380,3 +380,10 @@ body.app .card.focused, body.app .card:focus-visible { transform: scale(1.1); z-
   body.app .cat-menu { top: auto; bottom: calc(70px + env(safe-area-inset-bottom)); }
   body.app .hero { min-height: 70vh; }
 }
+
+/* Admin: capítulos de una serie, uno por fila */
+.ep-list { max-height: 380px; overflow-y: auto; margin-top: 8px; border-top: 1px solid var(--line); }
+.ep-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ep-n { width: 48px; flex: none; font-weight: 800; color: var(--muted); padding-top: 4px; font-size: 13px; }
+.ep-name { font-weight: 700; font-size: 14px; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-row textarea { min-height: 44px; font-size: 13px; }
