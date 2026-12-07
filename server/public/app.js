@@ -738,7 +738,7 @@ async function renderIframePlayer(fileId) {
     pick = i;
     const p = players[i];
     const host = p ? hostOf(p.url) : '';
-    const open = false; // siempre aislados: sin ventanas emergentes ni redirecciones de publicidad
+    const open = true; // sin aislar: los servicios gratuitos (Byse, Lulustream…) no funcionan aislados
     const sandbox = open ? '' : ' sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"';
     $('#ip-frame').innerHTML = p ? `<iframe src="${esc(p.url)}"${sandbox} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin" loading="eager"></iframe>`
       : '<div class="empty">Este título aún no tiene reproductor.</div>';
@@ -1241,10 +1241,6 @@ function titleEditor(t) {
       }
       for (const x of body.episodes) if (!x.name) x.name = old[`${x.season}x${x.episode}`] || null;
     }
-    // Servicios que no funcionan con el reproductor aislado (sin anuncios): se avisa antes de guardar
-    const allUrls = [...(body.players || []), ...(body.episodes || []).flatMap((x) => x.players)].map((x) => x.url);
-    const blocked = allUrls.filter((u) => /\/\/([\w-]+\.)*byse[\w-]*\./i.test(u));
-    if (blocked.length) { err.textContent = 'Byse no funciona en tu web (no acepta el reproductor sin anuncios). Usa el enlace de otro servicio.'; return; }
     try { await api('/api/admin/manual', { method: 'POST', body }); d.remove(); toast(edit ? 'Guardado' : 'Añadido a la web'); state.sections = null; renderAdmin('contenido'); }
     catch (er) { err.textContent = er.message; }
   };
