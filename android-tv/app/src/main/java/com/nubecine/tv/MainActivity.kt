@@ -117,11 +117,16 @@ class MainActivity : Activity() {
         view.isFocusable = true
         view.isFocusableInTouchMode = true
         view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // El reproductor tiene prioridad: Android no lo frena aunque haya poca memoria
+        if (android.os.Build.VERSION.SDK_INT >= 26) view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
 
         with(view.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
+            // Fluidez: se pinta por adelantado y la caché del navegador se aprovecha al máximo
+            cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+            if (android.os.Build.VERSION.SDK_INT >= 23) offscreenPreRaster = true
             loadWithOverviewMode = true
             useWideViewPort = true
             userAgentString = "$userAgentString NubeCineApp/1.0" + (if (isTv) " Android TV" else "")
@@ -332,7 +337,7 @@ private const val HIDE_BAR_JS = """
     if (el.querySelector('video,iframe,canvas')) return false;
     return true;
   }
-  function targets(){
+  function targets(full){
     var W = innerWidth, H = innerHeight, out = [];
     if (!document.body || W < 200) return out;
     // Lo que hay arriba a la izquierda (y a lo largo de la franja superior): se sube hasta el bloque más grande que siga siendo "barra"
@@ -345,7 +350,9 @@ private const val HIDE_BAR_JS = """
       for (var j = 0; j < out.length; j++) if (out[j] === el || out[j].contains(el)) { dup = true; break; }
       if (!dup) out.push(el);
     }
+    if (!full) return out;
     var all = document.body.getElementsByTagName('*');
+    if (all.length > 4000) return out;
     for (var k = 0; k < all.length; k++) {
       var e = all[k], cs = getComputedStyle(e);
       if (cs.position !== 'absolute' && cs.position !== 'fixed') continue;
@@ -362,12 +369,12 @@ private const val HIDE_BAR_JS = """
     for (var i = 0; i < hidden.length; i++) hidden[i].classList.remove(CLS);
     hidden = [];
     clearTimeout(t);
-    t = setTimeout(function(){ addCss(); hidden = targets(); for (var i = 0; i < hidden.length; i++) hidden[i].classList.add(CLS); }, 4000);
+    t = setTimeout(function(){ addCss(); hidden = targets(true); for (var i = 0; i < hidden.length; i++) hidden[i].classList.add(CLS); }, 4000);
   }
   ['keydown','mousemove','pointerdown','touchstart','focusin'].forEach(function(e){ addEventListener(e, show, true); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
   // Por si el reproductor vuelve a pintar la barra: se repasa cada 3 s mientras esté escondida
-  setInterval(function(){ if (hidden.length) { var n = targets(); for (var i = 0; i < n.length; i++) if (hidden.indexOf(n[i]) < 0) { n[i].classList.add(CLS); hidden.push(n[i]); } } }, 3000);
+  setInterval(function(){ if (hidden.length && !document.hidden) { var n = targets(false); for (var i = 0; i < n.length; i++) if (hidden.indexOf(n[i]) < 0) { n[i].classList.add(CLS); hidden.push(n[i]); } } }, 3000);
 })();
 (function(){
   // Avisos de "¿Continuar viendo?" de los reproductores (Nuupload y similares): con el mando,
@@ -375,7 +382,7 @@ private const val HIDE_BAR_JS = """
   if (window.top === window) return;
   var sel = 0;
   function btns(){
-    var out = [], all = document.querySelectorAll('button,[role=button],a');
+    var out = [], all = document.getElementsByTagName('button');
     for (var i = 0; i < all.length; i++) {
       var b = all[i], t = (b.textContent || '').trim();
       if (t.length > 30 || !/continuar|reanudar|resume|desde el inicio|empezar de cero|desde el principio|start over/i.test(t)) continue;
@@ -401,6 +408,6 @@ private const val HIDE_BAR_JS = """
     for (var i = 0; i < list.length; i++) if (list[i].contains(e.target)) return;
     e.preventDefault(); e.stopPropagation(); press(list);
   }, true);
-  setInterval(function(){ var list = btns(); if (list.length >= 2) mark(list); }, 1000);
+  setInterval(function(){ if (document.hidden || innerWidth < 300) return; var list = btns(); if (list.length >= 2) mark(list); }, 2000);
 })();
 """
