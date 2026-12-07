@@ -724,7 +724,7 @@ async function renderIframePlayer(fileId) {
   let pick = Math.max(0, players.findIndex(isCast));
   if (!players.some(isCast)) { try { const last = localStorage.getItem('playerHost'); const i = players.findIndex((x) => x.name === last); if (i >= 0) pick = i; } catch {} }
   const sub = info.saga ? `Película ${info.episode}` : info.type === 'series' ? `T${info.season} · E${info.episode}${info.episodeName ? ' — ' + info.episodeName : ''}` : '';
-  app.innerHTML = `<div class="iplayer">
+  app.innerHTML = `<div class="iplayer${window.NubeTV ? ' in-app' : ''}">
     <div class="iplayer-bar">
       <button class="btn small focusable" id="ip-back">← Volver</button>
       <div class="iplayer-title"><b>${esc(info.title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>
@@ -762,7 +762,18 @@ async function renderIframePlayer(fileId) {
   if (info.type === 'series') api('/api/progress', { method: 'POST', body: { fileId, t: 1, d: 100 } }).catch(() => {});
   // Al salir del reproductor se quita la pantalla completa (salvo si se pasa al siguiente episodio)
   try { window.NubeTV && window.NubeTV.iframeMode && window.NubeTV.iframeMode(true); } catch {}
+  // En la app: el reproductor ocupa toda la pantalla y la barra (Volver, servidores…) se esconde sola.
+  // Flecha arriba / Menú del mando la vuelve a mostrar unos segundos.
+  let barT = null;
+  window.showPlayerBar = (focus) => {
+    const p = $('.iplayer'); if (!p) return;
+    p.classList.remove('bar-off'); clearTimeout(barT);
+    if (focus && isTV) focusEl($('#ip-back'));
+    barT = setTimeout(() => { p.classList.add('bar-off'); if (isTV) { const f = $('#ip-frame iframe'); if (f) f.focus(); } }, 5000);
+  };
+  if (window.NubeTV) window.showPlayerBar(false);
   cleanup = () => {
+    clearTimeout(barT); window.showPlayerBar = null;
     try { window.NubeTV && window.NubeTV.iframeMode && window.NubeTV.iframeMode(false); } catch {}
     if (!location.hash.startsWith('#/ver/')) exitFull();
   };

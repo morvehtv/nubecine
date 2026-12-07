@@ -58,6 +58,7 @@ class MainActivity : Activity() {
 
         // La dirección antigua por IP pasa a la nueva con HTTPS (cine.morvehtv.com)
         if (prefs.getString("url", "")?.contains("94.143.140.93") == true) prefs.edit().remove("url").apply()
+        setVideoMode(false) // pantalla completa desde que se abre
         val saved = prefs.getString("url", null)
         val url = saved ?: BuildConfig.SERVER_URL.takeIf { it.isNotBlank() }
         if (url == null) askForServer() else openWeb(url)
@@ -213,17 +214,18 @@ class MainActivity : Activity() {
             requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+        // La app va siempre a pantalla completa (sin barras del sistema); "on/off" solo cambia la orientación del móvil
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             window.insetsController?.let {
                 val bars = android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.navigationBars()
-                if (on) {
+                if (true) {
                     it.hide(bars)
                     it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 } else it.show(bars)
             }
         } else {
             @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = if (on) (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            window.decorView.systemUiVisibility = if (true) (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE) else 0
         }
@@ -255,6 +257,10 @@ class MainActivity : Activity() {
                     if (event.action == KeyEvent.ACTION_UP) tapCenter()
                     return true
                 }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
+                    if (event.action == KeyEvent.ACTION_UP) web?.evaluateJavascript("window.showPlayerBar && window.showPlayerBar(true)", null)
+                    return true
+                }
                 KeyEvent.KEYCODE_MEDIA_NEXT -> {
                     if (event.action == KeyEvent.ACTION_UP) web?.evaluateJavascript("document.querySelector('#ip-next') && document.querySelector('#ip-next').click()", null)
                     return true
@@ -272,6 +278,11 @@ class MainActivity : Activity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) setVideoMode(customView != null)
     }
 
     override fun onPause() {

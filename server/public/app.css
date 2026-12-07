@@ -287,3 +287,8 @@ body.tv * { cursor: none; }
 
 .vip-switch { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; cursor: pointer; padding: 8px 12px; border-radius: 10px; background: var(--bg-3); }
 .vip-switch input { width: 22px; height: 22px; accent-color: var(--accent); }
+
+/* App: reproductor a pantalla completa, con la barra encima del vídeo y que se esconde sola */
+.iplayer.in-app .iplayer-bar { position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: linear-gradient(rgba(0,0,0,.85), rgba(0,0,0,0)); transition: opacity .3s; }
+.iplayer.in-app .iplayer-servers { position: absolute; bottom: 0; left: 0; right: 0; z-index: 2; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.85)); transition: opacity .3s; }
+.iplayer.in-app.bar-off .iplayer-bar, .iplayer.in-app.bar-off .iplayer-servers { opacity: 0; pointer-events: none; }
