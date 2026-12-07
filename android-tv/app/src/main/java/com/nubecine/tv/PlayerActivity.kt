@@ -308,6 +308,7 @@ class PlayerActivity : Activity() {
 <body><iframe src="$src" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin"></iframe></body></html>"""
         // Se carga "desde" la web del servidor, para que los reproductores vean la misma procedencia que en la web
         web?.loadDataWithBaseURL(Api.base + "/", html, "text/html", "utf-8", null)
+        handler.removeCallbacksAndMessages(AUTO); scheduleAutoPlay()
     }
 
     // ---------- Barra propia (se esconde sola a los 5 s) ----------
@@ -342,6 +343,21 @@ class PlayerActivity : Activity() {
         w.evaluateJavascript("window.__nbAct ? (window.__nbAct('$cmd'), '1') : '0'") { r ->
             diag("control $cmd -> $r")
             if (r != "\"1\"" && cmd == "__nb_toggle") tapCenter()
+        }
+    }
+
+    /** Reproducción automática: al abrir un servidor, la app pulsa Play sola (Ajustes → Reproducción automática) */
+    private val autoTries = listOf(3500L, 7000L, 11000L)
+    private fun scheduleAutoPlay() {
+        if (!App.prefs(this).getBoolean("autoplay", true) || exo != null) return
+        autoTries.forEachIndexed { n, ms ->
+            handler.postAtTime({
+                val w = web ?: return@postAtTime
+                if (exo != null) return@postAtTime
+                // El primer intento puede "tocar" el ▶ grande; los siguientes solo arrancan el vídeo si está parado
+                if (n == 0) control("__nb_play")
+                else if (scripts) w.evaluateJavascript("window.__nbTry && window.__nbTry('__nb_play')", null)
+            }, AUTO, SystemClock.uptimeMillis() + ms)
         }
     }
 
@@ -446,4 +462,6 @@ class PlayerActivity : Activity() {
         web?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
         super.onDestroy()
     }
+
+    companion object { private val AUTO = Any() }
 }

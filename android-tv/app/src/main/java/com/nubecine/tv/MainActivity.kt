@@ -398,6 +398,12 @@ class MainActivity : Activity() {
         vip = Ui.button(this, vipText()) { AdBlock.setVip(this, !AdBlock.vip); vip.text = vipText() }
         col.addView(vip, Ui.llp(-2, -2, 0, 0, 0, d(6)))
         col.addView(Ui.text(this, "El modo VIP bloquea la publicidad y las ventanas emergentes de los reproductores.", 14f, Ui.MUTED), Ui.llp(-2, -2, 0, 0, 0, d(22)))
+        lateinit var auto: TextView
+        auto = Ui.button(this, autoText()) {
+            App.prefs(this).edit().putBoolean("autoplay", !App.prefs(this).getBoolean("autoplay", true)).apply(); auto.text = autoText()
+        }
+        col.addView(auto, Ui.llp(-2, -2, 0, 0, 0, d(6)))
+        col.addView(Ui.text(this, "Al abrir una película, la app pulsa Play sola en el reproductor del servidor.", 14f, Ui.MUTED), Ui.llp(-2, -2, 0, 0, 0, d(22)))
         col.addView(Ui.button(this, "↻  Actualizar catálogo") { loading("Actualizando…"); loadCatalog { show("home") } }, Ui.llp(-2, -2, 0, 0, 0, d(12)))
         col.addView(Ui.button(this, "Cambiar servidor") { changeServer() }, Ui.llp(-2, -2, 0, 0, 0, d(12)))
         col.addView(Ui.button(this, "Cerrar sesión") {
@@ -409,6 +415,7 @@ class MainActivity : Activity() {
         col.addView(Ui.text(this, "Versión ${BuildConfig.VERSION_NAME} · ${Api.base}", 13f, Ui.MUTED))
         vip.requestFocus()
     }
+    private fun autoText() = if (App.prefs(this).getBoolean("autoplay", true)) "▶  Reproducción automática: activada" else "Reproducción automática: desactivada"
     private fun vipText() = if (AdBlock.vip) "👑  Modo VIP: activado" else "Modo VIP: desactivado"
 
     // ---------- Inicio de sesión ----------

@@ -115,6 +115,7 @@ const val CONTROL_JS = """
     if (!v) { fwd(m); return; }
     try {
       if (m === '__nb_toggle') { if (v.paused || v.ended) { var p = v.play(); if (p && p.catch) p.catch(function(){}); } else v.pause(); }
+      else if (m === '__nb_play') { if (v.paused) { var q = v.play(); if (q && q.catch) q.catch(function(){}); } }
       else if (m.indexOf('__nb_seek:') === 0) { var s = +m.slice(10); if (isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration - 1, v.currentTime + s)); }
       window.top.postMessage('__nb_done', '*');
     } catch (e) {}
@@ -127,7 +128,9 @@ const val CONTROL_JS = """
   if (window.top === window) {
     window.__nbAct = function(m){
       window.__nbDone = false; act(m);
-      if (m === '__nb_toggle') setTimeout(function(){ if (!window.__nbDone && window.NubePlayer) NubePlayer.tap(); }, 400);
+      if (m === '__nb_toggle' || m === '__nb_play') setTimeout(function(){ if (!window.__nbDone && window.NubePlayer) NubePlayer.tap(); }, 400);
+    };
+    window.__nbTry = function(m){ window.__nbDone = false; act(m);
     };
   }
 })();
