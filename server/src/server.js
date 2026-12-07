@@ -451,7 +451,7 @@ function embedPage(req, res, titleId, season, episode) {
     fileId = e.fileId;
   }
   res.setHeader('Set-Cookie', `emb=${embedToken(t.id)}; HttpOnly; Path=/; Max-Age=${6 * 3600}; SameSite=Lax${isHttps(req) ? '; Secure' : ''}`);
-  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace('<body>', `<body data-embed="${fileId}">`);
+  const html = versioned(fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8')).replace('<body>', `<body data-embed="${fileId}">`);
   const { 'X-Frame-Options': _x, ...h } = SEC_HEADERS;
   const ancestors = EMBED_HOSTS.map((x) => 'https://' + x).join(' ');
   res.writeHead(200, { ...h, 'Content-Security-Policy': h['Content-Security-Policy'].replace("frame-ancestors 'none'", `frame-ancestors 'self' ${ancestors}`), 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -953,15 +953,21 @@ if (PLAYERS) playersMod.purgeCloud(path.resolve(ROOT, cfg.dataFile));
 // ---------- Archivos estáticos ----------
 const PUBLIC = path.join(ROOT, 'public');
 const STATIC_MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' };
+// index.html con los archivos versionados (?v=…): así Cloudflare y el navegador nunca usan una versión vieja
+const versioned = (html) => html.replace(/(src|href)="\/(app\.js|app\.css)"/g, (m, a, f) => `${a}="/${f}?v=${webVersion}"`);
 function serveStatic(req, res, pathname) {
   let file = path.normalize(path.join(PUBLIC, decodeURIComponent(pathname)));
   if (!file.startsWith(PUBLIC)) return fail(res, 403, 'Prohibido');
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(PUBLIC, 'index.html');
   const ext = path.extname(file);
+  if (path.basename(file) === 'index.html') {
+    res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache, no-store' });
+    return res.end(req.method === 'HEAD' ? undefined : versioned(fs.readFileSync(file, 'utf8')));
+  }
   // ETag: si el archivo no ha cambiado, el navegador usa su copia (respuesta vacía 304, carga instantánea)
   const st = fs.statSync(file);
   const etag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
-  const cache = /\.(png|svg|ico)$/.test(ext) ? 'public, max-age=604800' : 'no-cache';
+  const cache = /\.(png|svg|ico)$/.test(ext) || (/\.(js|css)$/.test(ext) && /[?&]v=/.test(req.url) && path.basename(file) !== 'sw.js') ? 'public, max-age=604800' : 'no-cache';
   if (String(req.headers['if-none-match'] || '').split(',').some((x) => x.trim().replace(/^W\//, '') === etag)) { res.writeHead(304, { ...SEC_HEADERS, ETag: etag, 'Cache-Control': cache }); return res.end(); }
   res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': STATIC_MIME[ext] || 'application/octet-stream', 'Cache-Control': cache, ETag: etag, 'Content-Length': st.size });
   if (req.method === 'HEAD') return res.end();
