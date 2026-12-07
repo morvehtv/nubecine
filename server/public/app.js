@@ -740,7 +740,8 @@ async function renderIframePlayer(fileId) {
     pick = i;
     const p = players[i];
     const host = p ? hostOf(p.url) : '';
-    const open = noSandbox || unsafeHosts().includes(host);
+    // Servicios que se niegan a funcionar aislados (muestran error): se cargan sin aislar directamente
+    const open = noSandbox || unsafeHosts().includes(host) || /(^|\.)byse/i.test(host);
     const sandbox = open ? '' : ' sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"';
     $('#ip-frame').innerHTML = p ? `<iframe src="${esc(p.url)}"${sandbox} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin" loading="eager"></iframe>`
       : '<div class="empty">Este título aún no tiene reproductor.</div>';
