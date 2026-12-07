@@ -19,8 +19,9 @@ const isTV = (window.NubeTV && window.NubeTV.isTV) ? !!window.NubeTV.isTV() : /A
 if (isTV) document.body.classList.add('tv');
 // En la app (tele y móvil) el diseño es distinto al de la web: menú lateral (o abajo en el móvil), estilo TV
 const IN_APP = !!window.NubeTV;
-const sideNav = () => IN_APP && innerWidth >= 900;
-if (IN_APP) {
+// La app se ve igual que la web (el diseño propio de la app está desactivado)
+const sideNav = () => false;
+if (false) {
   document.body.classList.add('app');
   const ico = {
     home: '<path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
