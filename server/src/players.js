@@ -22,8 +22,10 @@ const EMBED_RULES = [
 ];
 function toEmbed(href) {
   let u; try { u = new URL(href); } catch { return href; }
-  for (const [host, re, to] of EMBED_RULES) if (host.test(u.hostname) && re.test(u.pathname)) { u.pathname = u.pathname.replace(re, to); return u.href; }
-  return href;
+  for (const [host, re, to] of EMBED_RULES) if (host.test(u.hostname) && re.test(u.pathname)) { u.pathname = u.pathname.replace(re, to); break; }
+  // UnLimPlay: empezar siempre en castellano (su reproductor lo admite con ?ulp_lang=español)
+  if (/(^|\.)unlimplay\./i.test(u.hostname)) u.searchParams.set('ulp_lang', 'español');
+  return u.href;
 }
 // Enlaces de reproductor: solo http(s); si no se da nombre, el del servicio (p. ej. "voe.sx")
 function cleanPlayers(list) {
