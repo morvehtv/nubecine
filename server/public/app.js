@@ -17,6 +17,26 @@ const fmtTime = (s) => {
 };
 const isTV = (window.NubeTV && window.NubeTV.isTV) ? !!window.NubeTV.isTV() : /Android TV|AFT[A-Z]|BRAVIA|SmartTV|SMART-TV|Tizen|Web0S|GoogleTV/i.test(navigator.userAgent);
 if (isTV) document.body.classList.add('tv');
+// En la app (tele y móvil) el diseño es distinto al de la web: menú lateral (o abajo en el móvil), estilo TV
+const IN_APP = !!window.NubeTV;
+const sideNav = () => IN_APP && innerWidth >= 900;
+if (IN_APP) {
+  document.body.classList.add('app');
+  const ico = {
+    home: '<path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+    cats: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    'mi-lista': '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/>',
+    buscar: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4.2-4.2"/>',
+    admin: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  };
+  const svg = (k) => `<svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ico[k]}</svg>`;
+  document.querySelectorAll('#topbar nav a[data-nav]').forEach((a) => {
+    const k = a.dataset.nav; if (!ico[k]) return;
+    a.innerHTML = svg(k) + `<span class="nl">${a.textContent}</span>`;
+  });
+  const cb = document.getElementById('cat-btn');
+  if (cb) cb.insertAdjacentHTML('afterbegin', svg('cats'));
+}
 
 const ICON = {
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
@@ -107,7 +127,7 @@ function focusEl(el) {
   }
   if (!el.closest('#topbar') && !el.closest('.player')) {
     const r = el.getBoundingClientRect();
-    const barH = ($('#topbar') && !$('#topbar').hidden ? $('#topbar').offsetHeight : 0) + 20;
+    const barH = (!sideNav() && $('#topbar') && !$('#topbar').hidden ? $('#topbar').offsetHeight : 0) + 20;
     if (r.top < barH || r.bottom > innerHeight - 30) {
       const top = el.closest('.hero') ? 0 : scrollY + r.top - innerHeight / 2 + r.height / 2;
       scrollTo({ top, behavior: 'smooth' });
@@ -143,6 +163,18 @@ function moveFocus(dir) {
   return best;
   };
   let best;
+  if (sideNav()) {
+    // App en la tele: el menú está a la izquierda. Izquierda desde el contenido → menú; derecha desde el menú → contenido
+    const content = all.filter((el) => !inBar(el));
+    if (curBar && (dir === 'up' || dir === 'down')) best = pick(all.filter(inBar));
+    else if (curBar && dir === 'right') {
+      const back = state.lastContentFocus && document.contains(state.lastContentFocus) && visible(state.lastContentFocus) ? state.lastContentFocus : null;
+      best = back || content.find((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }) || content[0];
+    } else if (!curBar && dir === 'left') best = pick(content) || $('#topbar nav .active') || all.find(inBar);
+    else if (!curBar) best = pick(content);
+    if (best) { if (!curBar) state.lastContentFocus = cur; focusEl(best); return true; }
+    return false;
+  }
   if (!curBar && (dir === 'up' || dir === 'down')) best = pass(all.filter((el) => !inBar(el))) || (dir === 'up' ? pass(all.filter(inBar)) : null);
   else if (curBar && dir === 'down') best = pick(all.filter((el) => !inBar(el) && el.getBoundingClientRect().bottom > 0)) || null;
   else best = pass(all);
