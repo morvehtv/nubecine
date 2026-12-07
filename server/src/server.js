@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const DB = require('./db');
 const { createStorage } = require('./storage');
-const { buildLibrary, mergeCatalog, enrichWithTMDB, EDITABLE } = require('./scanner');
+const { buildLibrary, mergeCatalog, enrichWithTMDB, EDITABLE, sectionRank } = require('./scanner');
 const { ffprobe, ffprobeAvailable, pickCastellano, audioLabel } = require('./probe');
 const { GeoDB, Guard, normalizeIp, isPrivate } = require('./security');
 
@@ -66,7 +66,7 @@ const SEC_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' https: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' https: data:; media-src 'self' blob:; frame-src https:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 };
 function send(res, status, body, headers = {}) {
   const isJson = typeof body !== 'string' && !Buffer.isBuffer(body);
@@ -389,6 +389,7 @@ let scanning = null;
 let lastSig = '';
 const sigOf = (all) => crypto.createHash('sha1').update(all.map((f) => `${f.path}|${f.size}|${f.mtime}`).sort().join('\n')).digest('hex');
 async function scan(force = true) {
+  if (PLAYERS) { playersMod.rebuild(); return D.lastScan; } // sin nube: el contenido se añade a mano
   if (scanning) return scanning;
   scanning = (async () => {
     const t0 = Date.now();
@@ -459,7 +460,7 @@ function embedPage(req, res, titleId, season, episode) {
 
 route('GET', '/robots.txt', (req, res) => send(res, 200, 'User-agent: *\nDisallow: /\n'));
 
-route('GET', '/api/config', (req, res) => send(res, 200, { siteName: D.settings.siteName || cfg.siteName, requireInvite: !!D.settings.requireInvite }));
+route('GET', '/api/config', (req, res) => send(res, 200, { siteName: D.settings.siteName || cfg.siteName, requireInvite: !!D.settings.requireInvite, mode: PLAYERS ? 'players' : 'cloud', sections: PLAYERS ? playersMod.sections : undefined, tmdb: !!cfg.tmdbApiKey }));
 
 route('POST', '/api/register', async (req, res) => {
   if (tooMany(req)) return fail(res, 429, 'Demasiados intentos. Espera unos minutos.');
@@ -611,6 +612,16 @@ route('GET', '/api/title/:id', { auth: true }, (req, res, p, user) => {
 route('GET', '/api/play/:fileId', { auth: true }, async (req, res, p, user) => {
   const own = findFileOwner(p.fileId);
   if (!own) return fail(res, 404, 'No encontrado');
+  if (D.files[p.fileId] && D.files[p.fileId].kind === 'player') {
+    const { title: t, episode: e } = own;
+    let next = null;
+    if (e) { const eps = allEpisodes(t); const i = eps.findIndex((x) => x.fileId === e.fileId); if (eps[i + 1]) next = { fileId: eps[i + 1].fileId, season: eps[i + 1].season, episode: eps[i + 1].episode, name: eps[i + 1].name }; }
+    return send(res, 200, {
+      fileId: p.fileId, titleId: t.id, title: view(t).title, type: t.type, saga: !!t.saga,
+      season: e?.season ?? null, episode: e?.episode ?? null, episodeName: e?.name ?? null,
+      players: (e ? e.players : t.players) || [], next, backdrop: view(t).backdrop, subs: [], audio: [], duration: 0,
+    });
+  }
   if (needsProbe(p.fileId) && (await ffprobeAvailable())) {
     D.media = D.media || {};
     await Promise.race([probeOne(p.fileId), new Promise((r) => setTimeout(r, 25000))]);
@@ -934,6 +945,11 @@ route('PUT', '/api/admin/settings', { admin: true }, async (req, res) => {
   send(res, 200, { ok: true });
 });
 
+// ---------- Contenido mediante reproductores (sin nube) ----------
+const PLAYERS = (process.env.CONTENT_MODE || 'players').toLowerCase() !== 'cloud';
+const playersMod = require('./players').install({ route, D, db, send, fail, readBody, cfg, log, catalogChanged, sectionRank });
+if (PLAYERS) playersMod.purgeCloud(path.resolve(ROOT, cfg.dataFile));
+
 // ---------- Archivos estáticos ----------
 const PUBLIC = path.join(ROOT, 'public');
 const STATIC_MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' };
@@ -1047,10 +1063,11 @@ if (require.main === module) {
     } else log('Restricción por país desactivada (GEO_COUNTRIES vacío)');
     // Primer escaneo (reintenta mientras rclone arranca)
     const first = (n = 0) => scan().catch((e) => { log('Escaneo inicial falló:', e.message); if (n < 10) setTimeout(() => first(n + 1), 15000); });
-    setTimeout(first, 1500);
+    if (PLAYERS) log('Contenido mediante reproductores: la nube no se usa. Añade títulos en Admin → Contenido.');
+    else setTimeout(first, 1500);
     // Vigila la nube cada pocos segundos (AUTO_SCAN_SECONDS, 10 por defecto) y solo rehace el catálogo si algo cambió
     const every = Number(process.env.AUTO_SCAN_SECONDS) || (Number(process.env.AUTO_SCAN_MINUTES) === 0 ? 0 : 10);
-    if (every > 0) {
+    if (every > 0 && !PLAYERS) {
       let errs = 0;
       setInterval(() => scan(false).then(() => { errs = 0; }).catch((e) => { if (errs++ % 30 === 0) log('Escaneo falló:', e.message); }), Math.max(5, every) * 1000);
       log(`Contenido nuevo: se detecta en unos ${Math.max(5, every)} segundos`);

@@ -693,14 +693,46 @@ document.addEventListener('click', (e) => {
 // Cualquier enlace "Reproducir/Continuar" abre el reproductor nativo cuando lo hay
 document.addEventListener('click', (e) => {
   const a = e.target.closest && e.target.closest('a[href^="#/ver/"]');
-  if (!a || (!hasNative() && !isIPhone)) return;
+  if (!a || state.mode === 'players' || (!hasNative() && !isIPhone)) return;
   e.preventDefault(); e.stopPropagation();
   const fileId = decodeURIComponent(a.getAttribute('href').slice(6));
   if (hasNative()) playNativeAndroid(fileId); else playIPhone(fileId);
 }, true);
 
+// ---------------- Reproductor con enlaces (iframe de otro servicio) ----------------
+async function renderIframePlayer(fileId) {
+  const info = await api('/api/play/' + fileId);
+  const players = info.players || [];
+  let pick = 0; try { const last = localStorage.getItem('playerHost'); const i = players.findIndex((x) => x.name === last); if (i >= 0) pick = i; } catch {}
+  const sub = info.saga ? `Película ${info.episode}` : info.type === 'series' ? `T${info.season} · E${info.episode}${info.episodeName ? ' — ' + info.episodeName : ''}` : '';
+  app.innerHTML = `<div class="iplayer">
+    <div class="iplayer-bar">
+      <button class="btn small focusable" id="ip-back">← Volver</button>
+      <div class="iplayer-title"><b>${esc(info.title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>
+      ${info.next ? `<a class="btn small focusable" href="#/ver/${esc(info.next.fileId)}" id="ip-next">Siguiente ›</a>` : ''}
+    </div>
+    <div class="iplayer-frame" id="ip-frame"></div>
+    ${players.length > 1 ? `<div class="iplayer-servers">${players.map((x, i) => `<button class="chip focusable${i === pick ? ' on' : ''}" data-i="${i}">${esc(x.name)}</button>`).join('')}</div>` : ''}
+  </div>`;
+  const load = (i) => {
+    pick = i;
+    const p = players[i];
+    $('#ip-frame').innerHTML = p ? `<iframe src="${esc(p.url)}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin" loading="eager"></iframe>`
+      : '<div class="empty">Este título aún no tiene reproductor.</div>';
+    $$('.iplayer-servers .chip').forEach((b) => b.classList.toggle('on', +b.dataset.i === i));
+    try { if (p) localStorage.setItem('playerHost', p.name); } catch {}
+  };
+  load(pick);
+  $('.iplayer-servers')?.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) load(+b.dataset.i); });
+  $('#ip-back').onclick = () => { if (EMBED) return location.replace('#/'); if (state.depth > 0) history.back(); else go('/t/' + info.titleId); };
+  // Se apunta como "visto" para Seguir viendo (el vídeo de otro servicio no informa del minuto)
+  if (info.type === 'series') api('/api/progress', { method: 'POST', body: { fileId, t: 1, d: 100 } }).catch(() => {});
+  autofocus('#ip-frame iframe');
+}
+
 // ---------------- Reproductor ----------------
 async function renderPlayer(fileId) {
+  if (state.mode === 'players') return renderIframePlayer(fileId);
   if (hasNative()) { location.replace('#/'); return playNativeAndroid(fileId); }
   const info = await api('/api/play/' + fileId);
   if (isIPhone) {
@@ -1070,6 +1102,124 @@ function confirmDialog(text, okLabel = 'Confirmar') {
   });
 }
 
+// ---- Admin: contenido mediante reproductores ----
+async function renderAdminPlayers(body, params) {
+  const titles = await api('/api/admin/titles');
+  body.innerHTML = `<div class="panel"><h3>Añadir contenido</h3>
+      <p>Busca la película o serie en TMDB (carátula, sinopsis y géneros salen solos) y pega los enlaces de sus reproductores.</p>
+      <button class="btn primary focusable" id="add-title">+ Añadir película o serie</button></div>
+    <div class="panel"><h3>Títulos (${titles.length})</h3>
+    ${titles.length ? `<div style="overflow-x:auto"><table class="table"><thead><tr><th></th><th>Título</th><th>Sección</th><th>Año</th><th></th></tr></thead><tbody>
+    ${titles.map((t) => `<tr><td>${t.poster ? `<img src="${esc(tmdb(t.poster, 'poster'))}" alt="" loading="lazy">` : ''}</td>
+      <td><b>${esc(t.title)}</b><br><span class="muted">${t.type === 'movie' ? 'Película' : `${t.episodeCount} episodios`}</span></td><td>${esc(t.section)}</td><td>${t.year || ''}</td>
+      <td style="white-space:nowrap"><button class="btn small focusable" data-edit="${t.id}">Editar</button> <button class="btn small danger focusable" data-del="${t.id}" data-name="${esc(t.title)}">Borrar</button></td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="muted">Todavía no hay nada. Pulsa «Añadir película o serie».</p>'}</div>`;
+  $('#add-title').onclick = () => titleEditor();
+  body.addEventListener('click', async (e) => {
+    const ed = e.target.closest('[data-edit]'); if (ed) return titleEditor(await api('/api/admin/manual/' + ed.dataset.edit));
+    const del = e.target.closest('[data-del]');
+    if (del && await confirmDialog(`¿Borrar «${del.dataset.name}» de la web?`, 'Borrar')) {
+      await api('/api/admin/manual/' + del.dataset.del, { method: 'DELETE' }); toast('Borrado'); state.sections = null; renderAdmin('contenido');
+    }
+  });
+  if (params.get('edit')) { try { titleEditor(await api('/api/admin/manual/' + params.get('edit'))); } catch {} }
+}
+// Texto de enlaces: «Nombre | https://…» o solo el enlace. En series: «1x01 https://…» (varias líneas = varios servidores)
+const playerLine = (txt) => { const i = txt.lastIndexOf('|'); return i > 0 ? { name: txt.slice(0, i).trim(), url: txt.slice(i + 1).trim() } : { name: '', url: txt.trim() }; };
+const playerText = (p) => (p.name ? `${p.name} | ${p.url}` : p.url);
+function titleEditor(t) {
+  const edit = !!t; t = t || { type: 'movie', meta: {} };
+  const m = t.meta || {};
+  let seasonsInfo = null;
+  const pad = (n) => String(n).padStart(2, '0');
+  const epText = t.type === 'series' ? Object.keys(t.seasons || {}).sort((a, b) => a - b).flatMap((s) => t.seasons[s].flatMap((e) => (e.players || []).map((p) => `${e.season}x${pad(e.episode)} ${playerText(p)}`))).join('\n') : '';
+  const secs = state.fixedSections.length ? state.fixedSections : ['Películas', 'Series'];
+  const d = dialog(`<h3>${edit ? 'Editar «' + esc(t.title) + '»' : 'Añadir película o serie'}</h3><form id="tf">
+    <div class="tabs" style="margin-bottom:12px"><label class="chip"><input type="radio" name="type" value="movie" ${t.type !== 'series' ? 'checked' : ''}> Película</label><label class="chip"><input type="radio" name="type" value="series" ${t.type === 'series' ? 'checked' : ''}> Serie</label></div>
+    <div class="field"><label>Sección</label><select class="input focusable" name="section">${[...new Set([...secs, t.section].filter(Boolean))].map((x) => `<option ${x === t.section ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    ${state.hasTmdb ? `<div class="field"><label>Buscar en TMDB</label><div style="display:flex;gap:8px"><input class="input focusable" id="tq" placeholder="Nombre de la película o serie" value="${esc(edit ? '' : '')}"><button type="button" class="btn focusable" id="tbtn">Buscar</button></div><div id="tres" class="tmdb-results"></div></div>` : '<p class="muted">Sin clave de TMDB: rellena los datos a mano.</p>'}
+    <div class="field"><label>Título</label><input class="input focusable" name="title" required value="${esc(t.title || '')}"></div>
+    <div class="two"><div class="field"><label>Año</label><input class="input focusable" name="year" type="number" value="${esc(t.year || '')}"></div>
+    <div class="field"><label>Nota (0–10)</label><input class="input focusable" name="rating" type="number" step="0.1" min="0" max="10" value="${esc(m.rating || '')}"></div></div>
+    <div class="field"><label>Géneros (separados por comas)</label><input class="input focusable" name="genres" value="${esc((m.genres || []).join(', '))}"></div>
+    <div class="field"><label>Sinopsis</label><textarea class="input focusable" name="overview" rows="3">${esc(m.overview || '')}</textarea></div>
+    <div class="two"><div class="field"><label>Póster (https)</label><input class="input focusable" name="posterUrl" value="${esc(m.posterUrl || '')}"></div>
+    <div class="field"><label>Fondo (https)</label><input class="input focusable" name="backdropUrl" value="${esc(m.backdropUrl || '')}"></div></div>
+    <div class="field" id="f-movie"><label>Reproductores (uno por línea: «Servidor | enlace» o solo el enlace)</label>
+      <textarea class="input focusable" name="players" rows="3" placeholder="Voe | https://voe.sx/e/xxxx&#10;https://otro-servidor.com/embed/yyyy">${esc(t.type === 'movie' ? (t.players || []).map(playerText).join('\n') : '')}</textarea></div>
+    <div class="field" id="f-series"><label>Episodios (uno por línea: «1x01 enlace» o «1x01 Servidor | enlace»; repite la línea para más servidores)</label>
+      <textarea class="input focusable" name="episodes" rows="8" placeholder="1x01 https://voe.sx/e/aaaa&#10;1x01 Otro | https://servidor.com/embed/bbbb&#10;1x02 https://voe.sx/e/cccc">${esc(epText)}</textarea>
+      <div class="hint" id="seasons-hint"></div></div>
+    <input type="hidden" name="tmdbId" value="${esc(t.tmdbId || '')}">
+    <div class="error" id="terr"></div>
+    <div class="actions"><button class="btn primary focusable">${edit ? 'Guardar' : 'Añadir'}</button><button type="button" class="btn focusable" data-close>Cancelar</button></div></form>`);
+  const f = d.querySelector('#tf');
+  const typeOf = () => f.elements.type.value;
+  const showType = () => {
+    const series = typeOf() === 'series';
+    d.querySelector('#f-movie').hidden = series; d.querySelector('#f-series').hidden = !series;
+    if (!edit && !f.section.dataset.touched) f.section.value = series ? 'Series' : 'Películas';
+  };
+  f.section.addEventListener('change', () => { f.section.dataset.touched = '1'; });
+  f.querySelectorAll('[name=type]').forEach((r) => r.addEventListener('change', showType));
+  showType();
+  d.querySelector('[data-close]').onclick = () => d.remove();
+  const tb = d.querySelector('#tbtn');
+  if (tb) {
+    const search = async () => {
+      const q = d.querySelector('#tq').value.trim(); if (!q) return;
+      const box = d.querySelector('#tres'); box.textContent = 'Buscando…';
+      try {
+        const r = await api(`/api/admin/tmdb/search?type=${typeOf() === 'series' ? 'tv' : 'movie'}&q=${encodeURIComponent(q)}`);
+        box.innerHTML = r.length ? r.map((x) => `<button type="button" class="tmdb-hit focusable" data-id="${x.tmdbId}">${x.poster ? `<img src="${esc(x.poster)}" alt="">` : '<span class="noimg"></span>'}<span><b>${esc(x.title)}</b> ${x.year || ''}</span></button>`).join('') : 'Sin resultados.';
+      } catch (err) { box.textContent = err.message; }
+    };
+    tb.onclick = search;
+    d.querySelector('#tq').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
+    d.querySelector('#tres').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-id]'); if (!b) return;
+      try {
+        const x = await api(`/api/admin/tmdb/${typeOf() === 'series' ? 'tv' : 'movie'}/${b.dataset.id}`);
+        f.elements.title.value = x.title || ''; f.year.value = x.year || ''; f.rating.value = x.rating || ''; f.genres.value = (x.genres || []).join(', ');
+        f.overview.value = x.overview || ''; f.posterUrl.value = x.posterUrl || ''; f.backdropUrl.value = x.backdropUrl || ''; f.tmdbId.value = x.tmdbId;
+        seasonsInfo = x.seasons || null;
+        d.querySelector('#seasons-hint').textContent = seasonsInfo ? 'Temporadas en TMDB: ' + seasonsInfo.map((s) => `T${s.season} (${s.episodes} ep.)`).join(' · ') : '';
+        d.querySelector('#tres').innerHTML = `<span class="muted">Seleccionado: <b>${esc(x.title)}</b></span>`;
+      } catch (err) { toast(err.message); }
+    });
+  }
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const err = d.querySelector('#terr'); err.textContent = '';
+    const v = Object.fromEntries(new FormData(f));
+    const lines = (txt) => String(txt || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    const body = { id: edit ? t.id : undefined, type: v.type, section: v.section, title: v.title, year: v.year, rating: v.rating, genres: v.genres, overview: v.overview, posterUrl: v.posterUrl, backdropUrl: v.backdropUrl, tmdbId: v.tmdbId || null };
+    if (v.type === 'movie') body.players = lines(v.players).map(playerLine);
+    else {
+      const map = new Map(); const bad = [];
+      for (const l of lines(v.episodes)) {
+        const mm = l.match(/^(\d+)\s*[xX×]\s*(\d+)\s+(.+)$/);
+        if (!mm) { bad.push(l); continue; }
+        const k = `${+mm[1]}x${+mm[2]}`;
+        if (!map.has(k)) map.set(k, { season: +mm[1], episode: +mm[2], players: [] });
+        map.get(k).players.push(playerLine(mm[3]));
+      }
+      if (bad.length) { err.textContent = 'Estas líneas no tienen el formato «1x01 enlace»: ' + bad.slice(0, 3).join(' · '); return; }
+      body.episodes = [...map.values()];
+      // Nombres de los episodios desde TMDB (si está elegido)
+      const old = {}; for (const s of Object.keys(t.seasons || {})) for (const ep of t.seasons[s]) old[`${ep.season}x${ep.episode}`] = ep.name;
+      if (body.tmdbId) {
+        for (const s of [...new Set(body.episodes.map((x) => x.season))]) {
+          try { const eps = await api(`/api/admin/tmdb/tv/${body.tmdbId}/season/${s}`); for (const x of body.episodes) if (x.season === s) { const hit = eps.find((y) => y.episode === x.episode); if (hit && hit.name) x.name = hit.name; } } catch {}
+        }
+      }
+      for (const x of body.episodes) if (!x.name) x.name = old[`${x.season}x${x.episode}`] || null;
+    }
+    try { await api('/api/admin/manual', { method: 'POST', body }); d.remove(); toast(edit ? 'Guardado' : 'Añadido a la web'); state.sections = null; renderAdmin('contenido'); }
+    catch (er) { err.textContent = er.message; }
+  };
+}
+
 async function renderAdmin(tabArg) {
   if (!state.me.admin) return go('/');
   const [tab, query] = tabArg.split('?');
@@ -1080,6 +1230,7 @@ async function renderAdmin(tabArg) {
     <div id="admin-body"></div></div>`;
   const body = $('#admin-body');
 
+  if (tab === 'contenido' && state.mode === 'players') return renderAdminPlayers(body, params);
   if (tab === 'contenido') {
     const [titles, settings] = await Promise.all([api('/api/admin/titles'), api('/api/admin/settings')]);
     const ls = settings.lastScan;
@@ -1203,6 +1354,7 @@ async function loadConfig() {
   try {
     const c = await api('/api/config', { allow401: true });
     state.siteName = c.siteName; state.requireInvite = !!c.requireInvite; document.title = c.siteName; $('#brand-name').textContent = c.siteName;
+    state.mode = c.mode || 'cloud'; state.fixedSections = c.sections || []; state.hasTmdb = !!c.tmdb;
   } catch {}
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});

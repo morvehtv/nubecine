@@ -268,3 +268,19 @@ body.tv * { cursor: none; }
 .embed-play svg { width: 38px; height: 38px; margin-left: 4px; }
 .embed-title { position: absolute; z-index: 1; left: 20px; right: 20px; bottom: 16px; font-weight: 800; font-size: clamp(16px, 3vw, 24px); text-shadow: 0 2px 8px #000; }
 .embed-title small { display: block; font-weight: 600; font-size: .7em; color: #d0d4dc; margin-top: 2px; }
+
+/* ---------- Reproductor con enlaces (iframe) ---------- */
+.iplayer { position: fixed; inset: 0; z-index: 100; background: #000; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.iplayer-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: #0a0c10; }
+.iplayer-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.iplayer-title b, .iplayer-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iplayer-title span { color: var(--muted); font-size: 13px; }
+.iplayer-frame { flex: 1; min-height: 0; position: relative; }
+.iplayer-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+.iplayer-servers { display: flex; gap: 6px; padding: 8px 12px; overflow-x: auto; background: #0a0c10; }
+
+/* ---------- Admin: buscador de TMDB ---------- */
+.tmdb-results { display: grid; gap: 6px; margin-top: 8px; max-height: 260px; overflow-y: auto; }
+.tmdb-hit { display: flex; align-items: center; gap: 10px; text-align: left; background: var(--bg-3); border: 1px solid var(--line); border-radius: 8px; padding: 6px; cursor: pointer; }
+.tmdb-hit img, .tmdb-hit .noimg { width: 40px; height: 60px; object-fit: cover; border-radius: 4px; background: var(--bg-2); flex: none; }
+.tabs .chip input { margin: 0 6px 0 0; }

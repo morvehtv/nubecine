@@ -1,0 +1,159 @@
+// Contenido "mediante reproductores": las películas y episodios no están en una nube,
+// sino que cada uno tiene uno o varios enlaces de reproductor (iframe de otro servicio).
+// Los títulos se añaden a mano desde Admin, con los datos de TMDB.
+'use strict';
+const crypto = require('crypto');
+
+const SECTIONS = ['Películas', 'Series', 'Películas Animación', 'Películas Antiguas', 'Series Infantiles', 'Series Anime', 'Documentales', 'Docuseries', 'Telenovelas', 'Programas de TV', 'Sagas'];
+const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
+const fileIdOf = (tid, s, e) => 'p' + hash(s == null ? `${tid}:movie` : `${tid}:${s}:${e}`);
+
+// Enlaces de reproductor: solo http(s); si no se da nombre, el del servicio (p. ej. "voe.sx")
+function cleanPlayers(list) {
+  const out = [];
+  for (const p of Array.isArray(list) ? list : []) {
+    let url = String((p && p.url) || '').trim();
+    const m = url.match(/<iframe[^>]*\ssrc=["']([^"']+)["']/i); // también vale pegar el código <iframe> entero
+    if (m) url = m[1];
+    if (url.startsWith('//')) url = 'https:' + url;
+    let u; try { u = new URL(url); } catch { continue; }
+    if (!/^https?:$/.test(u.protocol)) continue;
+    const name = String((p && p.name) || '').trim().slice(0, 40) || u.hostname.replace(/^www\./, '');
+    out.push({ name, url: u.href });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+function install(ctx) {
+  const { route, D, db, send, fail, readBody, cfg, log, catalogChanged, sectionRank } = ctx;
+
+  // Catálogo derivado de los títulos manuales: archivos virtuales y secciones
+  function rebuild() {
+    const files = {};
+    for (const t of Object.values(D.titles)) {
+      if (!t.manual) continue;
+      if (t.type === 'movie') files[t.fileId] = { kind: 'player', root: '', path: '', titleId: t.id };
+      else for (const s of Object.keys(t.seasons || {})) for (const e of t.seasons[s]) files[e.fileId] = { kind: 'player', root: '', path: '', titleId: t.id };
+    }
+    D.files = files;
+    const count = {};
+    for (const t of Object.values(D.titles)) count[t.section] = (count[t.section] || 0) + 1;
+    D.sections = Object.keys(count).sort((a, b) => sectionRank(a) - sectionRank(b) || a.localeCompare(b, 'es'))
+      .map((id) => ({ id, name: id, type: /serie|novela|program|docuserie/i.test(id) ? 'series' : 'movie', count: count[id] }));
+    D.lastScan = { at: new Date().toISOString(), ms: 0, files: Object.keys(files).length, sections: D.sections.length, titles: Object.keys(D.titles).length, enriched: 0 };
+  }
+
+  // Se quita lo que venía de la nube (con copia de seguridad, una sola vez)
+  function purgeCloud(dataFile) {
+    if (D.settings.cloudPurged) return rebuild();
+    const cloud = Object.values(D.titles).filter((t) => !t.manual);
+    if (cloud.length) {
+      try { require('fs').writeFileSync(dataFile.replace(/\.json$/, '') + `.copia-nube-${Date.now()}.json`, JSON.stringify(D)); } catch (e) { log('Copia de seguridad:', e.message); }
+      for (const t of cloud) delete D.titles[t.id];
+      D.media = {};
+      log(`Modo reproductores: quitados ${cloud.length} títulos de la nube (hay copia de seguridad en data/)`);
+    }
+    D.settings.cloudPurged = true;
+    rebuild(); db.save();
+  }
+
+  // ---- TMDB ----
+  async function tmdb(pathname, params = {}) {
+    if (!cfg.tmdbApiKey) throw new Error('Falta la clave de TMDB');
+    const u = new URL('https://api.themoviedb.org/3' + pathname);
+    u.searchParams.set('api_key', cfg.tmdbApiKey); u.searchParams.set('language', 'es-ES');
+    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+    const r = await fetch(u);
+    if (!r.ok) throw new Error('TMDB respondió ' + r.status);
+    return r.json();
+  }
+  const img = (p, w) => (p ? `https://image.tmdb.org/t/p/${w}${p}` : '');
+  route('GET', '/api/admin/tmdb/search', { admin: true }, async (req, res) => {
+    const q = new URL(req.url, 'http://x').searchParams;
+    const type = q.get('type') === 'tv' ? 'tv' : 'movie';
+    try {
+      const j = await tmdb(`/search/${type}`, { query: q.get('q') || '' });
+      send(res, 200, (j.results || []).slice(0, 12).map((x) => ({
+        tmdbId: x.id, type, title: x.title || x.name, year: parseInt((x.release_date || x.first_air_date || '').slice(0, 4), 10) || null,
+        poster: img(x.poster_path, 'w185'), overview: x.overview || '',
+      })));
+    } catch (e) { fail(res, 502, e.message); }
+  });
+  route('GET', '/api/admin/tmdb/:type/:id', { admin: true }, async (req, res, p) => {
+    const type = p.type === 'tv' ? 'tv' : 'movie';
+    try {
+      const x = await tmdb(`/${type}/${encodeURIComponent(p.id)}`);
+      send(res, 200, {
+        tmdbId: x.id, title: x.title || x.name, year: parseInt((x.release_date || x.first_air_date || '').slice(0, 4), 10) || null,
+        overview: x.overview || '', posterUrl: img(x.poster_path, 'w500'), backdropUrl: img(x.backdrop_path, 'w1280'),
+        genres: (x.genres || []).map((g) => g.name), rating: x.vote_average ? Math.round(x.vote_average * 10) / 10 : null,
+        seasons: type === 'tv' ? (x.seasons || []).filter((s) => s.season_number > 0).map((s) => ({ season: s.season_number, episodes: s.episode_count })) : undefined,
+      });
+    } catch (e) { fail(res, 502, e.message); }
+  });
+  route('GET', '/api/admin/tmdb/tv/:id/season/:n', { admin: true }, async (req, res, p) => {
+    try {
+      const x = await tmdb(`/tv/${encodeURIComponent(p.id)}/season/${encodeURIComponent(p.n)}`);
+      send(res, 200, (x.episodes || []).map((e) => ({ episode: e.episode_number, name: e.name || '' })));
+    } catch (e) { fail(res, 502, e.message); }
+  });
+
+  // ---- Alta, edición y borrado ----
+  route('GET', '/api/admin/manual/:id', { admin: true }, (req, res, p) => {
+    const t = D.titles[p.id];
+    if (!t || !t.manual) return fail(res, 404, 'No encontrado');
+    send(res, 200, t);
+  });
+  route('POST', '/api/admin/manual', { admin: true }, async (req, res) => {
+    const b = await readBody(req, 4e6);
+    const type = b.type === 'series' ? 'series' : 'movie';
+    const title = String(b.title || '').trim().slice(0, 150);
+    if (!title) return fail(res, 400, 'Falta el título.');
+    const section = String(b.section || '').trim().slice(0, 40) || (type === 'movie' ? 'Películas' : 'Series');
+    const old = b.id && D.titles[b.id] && D.titles[b.id].manual ? D.titles[b.id] : null;
+    const id = old ? old.id : 'm' + crypto.randomBytes(5).toString('hex');
+    const t = {
+      id, manual: true, type, section, title, year: parseInt(b.year, 10) || null, addedAt: old ? old.addedAt : new Date().toISOString(),
+      saga: section.toLowerCase() === 'sagas' || undefined,
+      tmdbId: b.tmdbId || null,
+      meta: {
+        tmdbChecked: true, overview: String(b.overview || '').slice(0, 3000) || null,
+        posterUrl: /^https:\/\//.test(b.posterUrl || '') ? b.posterUrl : null, backdropUrl: /^https:\/\//.test(b.backdropUrl || '') ? b.backdropUrl : null,
+        genres: (Array.isArray(b.genres) ? b.genres : String(b.genres || '').split(',')).map((g) => String(g).trim()).filter(Boolean).slice(0, 8),
+        rating: Number(b.rating) || null,
+      },
+      edited: old ? old.edited : undefined,
+    };
+    if (type === 'movie') {
+      t.fileId = fileIdOf(id); t.players = cleanPlayers(b.players); t.subs = [];
+      if (!t.players.length) return fail(res, 400, 'Añade al menos un enlace de reproductor.');
+    } else {
+      t.seasons = {};
+      for (const e of Array.isArray(b.episodes) ? b.episodes : []) {
+        const s = parseInt(e.season, 10), n = parseInt(e.episode, 10);
+        const players = cleanPlayers(e.players);
+        if (!(s >= 0) || !(n >= 1) || !players.length) continue;
+        (t.seasons[s] = t.seasons[s] || []).push({ season: s, episode: n, name: String(e.name || '').slice(0, 150) || null, fileId: fileIdOf(id, s, n), subs: [], players });
+      }
+      for (const s of Object.keys(t.seasons)) t.seasons[s].sort((a, b2) => a.episode - b2.episode);
+      if (!Object.keys(t.seasons).length) return fail(res, 400, 'Añade al menos un episodio con su enlace de reproductor.');
+    }
+    D.titles[id] = t;
+    rebuild(); db.save();
+    catalogChanged(old ? [] : [id]);
+    send(res, 200, { ok: true, id });
+  });
+  route('DELETE', '/api/admin/manual/:id', { admin: true }, (req, res, p) => {
+    const t = D.titles[p.id];
+    if (!t) return fail(res, 404, 'No encontrado');
+    delete D.titles[p.id];
+    for (const list of Object.values(D.mylist || {})) { const i = list.indexOf(p.id); if (i >= 0) list.splice(i, 1); }
+    rebuild(); db.save(); catalogChanged([]);
+    send(res, 200, { ok: true });
+  });
+
+  return { rebuild, purgeCloud, sections: SECTIONS };
+}
+
+module.exports = { install, cleanPlayers, SECTIONS };
