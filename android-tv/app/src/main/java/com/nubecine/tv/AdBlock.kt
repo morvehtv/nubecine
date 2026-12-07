@@ -74,15 +74,25 @@ object AdBlock {
         return out
     }
 
+    /** Dominios que ya han servido vídeo (m3u8, mp4, ts…): nunca se bloquean, para que el vídeo no se corte */
+    private val mediaDomains = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+    private val scriptOrPage = Regex("(\\.(js|mjs|html?|php|aspx?)$|^/?$)", RegexOption.IGNORE_CASE)
+
     /** ¿Es de publicidad? (por el dominio, por un dominio desechable o por la dirección) */
-    fun isAd(url: android.net.Uri, keepHost: String?): Boolean {
+    fun isAd(url: android.net.Uri, keepHost: String?, accept: String? = null): Boolean {
         if (!vip) return false
         var h = (url.host ?: return false).lowercase()
         if (keepHost != null && (h == keepHost || h.endsWith(".$keepHost"))) return false
-        val full = url.toString()
-        if (media.containsMatchIn(url.path ?: "")) return false // nunca se toca el vídeo
         val parts = h.split('.')
-        if (parts.size >= 2) {
+        val reg = if (parts.size >= 2) parts[parts.size - 2] + "." + parts.last() else h
+        val path = url.path ?: ""
+        if (media.containsMatchIn(path)) { mediaDomains.add(reg); return false } // nunca se toca el vídeo
+        if (reg in mediaDomains) return false
+        val full = url.toString()
+        // Las reglas "por pinta" (dominios desechables) solo para scripts y páginas: los trozos de vídeo
+        // de muchos servidores vienen de dominios raros y no se deben cortar
+        val pageLike = scriptOrPage.containsMatchIn(path) || (accept?.contains("text/html") == true)
+        if (parts.size >= 2 && pageLike) {
             if (parts.last() in adTlds) return true
             // Nombre aleatorio largo con números (p. ej. fpgvjbo5k8c8rd.org): típico de publicidad
             val name = parts[parts.size - 2]
