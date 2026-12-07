@@ -1,58 +1,53 @@
 package com.nubecine.tv
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.UiModeManager
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.Color
-import android.net.Uri
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
 import android.text.InputType
-import android.os.SystemClock
+import android.text.TextWatcher
+import android.view.Gravity
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.EditText
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import org.json.JSONObject
+import java.text.Normalizer
 
 /**
- * App de NubeCine para Android TV y Fire TV.
- * Abre la web del servidor a pantalla completa; la web ya está preparada para el mando
- * (flechas, OK, Atrás, Play/Pausa, Avance/Retroceso).
+ * App nativa de NubeCine (Android TV, Fire TV y móvil).
+ * Pide el catálogo al servidor y lo muestra con pantallas propias: Inicio, Categorías, Mi lista,
+ * Buscar y Ajustes. Al reproducir abre el reproductor de la app (PlayerActivity).
  */
 class MainActivity : Activity() {
+    private lateinit var root: FrameLayout
+    private lateinit var page: FrameLayout
+    private var nav: LinearLayout? = null
+    private val navItems = mutableListOf<Pair<String, LinearLayout>>()
+    private var current = "home"
+    private var tv = false
+    private var side = false // menú lateral (tele / horizontal) o abajo (móvil)
+    private val prefs by lazy { App.prefs(this) }
+    private val handler = Handler(Looper.getMainLooper())
 
-
-    private var web: WebView? = null
-    private var root: FrameLayout? = null
-    // Pantalla completa de un reproductor de otro servicio (iframe) y su aviso para cerrarla
-    private var customView: View? = null
-    private var customCallback: WebChromeClient.CustomViewCallback? = null
-    // La web avisa cuando está abierto un reproductor de otro servicio: el OK del mando "toca" el centro
-    @Volatile private var iframeMode = false
-    private var scripts = false
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val AUTO = Any()
-    private val isTv by lazy {
-        (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
-            packageManager.hasSystemFeature("android.software.leanback") ||
-            packageManager.hasSystemFeature("amazon.hardware.fire_tv")
-    }
-    private val prefs by lazy { getSharedPreferences("nubecine", MODE_PRIVATE) }
+    private fun d(v: Number) = Ui.dp(this, v)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,265 +57,476 @@ class MainActivity : Activity() {
         }
         AdBlock.init(this) // bloqueador de anuncios (lista que se renueva sola cada semana)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (isTv) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        window.decorView.setBackgroundColor(Color.parseColor("#0A0C10"))
-
+        tv = App.isTv(this)
+        if (tv) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        App.immersive(this)
+        window.decorView.setBackgroundColor(Ui.BG)
         // La dirección antigua por IP pasa a la nueva con HTTPS (cine.morvehtv.com)
         if (prefs.getString("url", "")?.contains("94.143.140.93") == true) prefs.edit().remove("url").apply()
-        setVideoMode(false) // pantalla completa desde que se abre
-        val saved = prefs.getString("url", null)
-        val url = saved ?: BuildConfig.SERVER_URL.takeIf { it.isNotBlank() }
-        if (url == null) askForServer() else openWeb(url)
+        val url = prefs.getString("url", null) ?: BuildConfig.SERVER_URL.takeIf { it.isNotBlank() }
+        if (url == null) askForServer() else connect(url)
     }
 
+    // ---------- Actualizaciones de la app ----------
     private val updater by lazy { Updater(this) }
-
-    // Mientras la app está abierta, busca actualizaciones cada 15 minutos
-    private val updateHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val periodicUpdate = object : Runnable {
-        override fun run() {
-            updater.checkInBackground()
-            updateHandler.postDelayed(this, 15 * 60 * 1000L)
-        }
+        override fun run() { updater.checkInBackground(); handler.postDelayed(this, 15 * 60 * 1000L) }
     }
 
-    // ---------- Primera configuración: dirección del servidor ----------
+    // ---------- Servidor y sesión ----------
     private fun askForServer(current: String = "") {
         val input = EditText(this).apply {
-            hint = "https://tu-dominio.com"
-            setText(current)
-            setSingleLine()
+            hint = "https://tu-dominio.com"; setText(current); setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
         AlertDialog.Builder(this)
             .setTitle("Dirección del servidor")
             .setMessage("Escribe la dirección de tu web (la misma que abres en el navegador).")
-            .setView(input)
-            .setCancelable(false)
+            .setView(input).setCancelable(false)
             .setPositiveButton("Conectar") { _, _ ->
                 var u = input.text.toString().trim().trimEnd('/')
                 if (u.isEmpty()) { askForServer(); return@setPositiveButton }
                 if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://$u"
                 prefs.edit().putString("url", u).apply()
-                openWeb(u)
+                connect(u)
             }
             .setNegativeButton("Salir") { _, _ -> finish() }
             .show()
         input.requestFocus()
     }
 
-    // ---------- WebView ----------
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun openWeb(url: String) {
-        val home = Uri.parse(url)
-        val view = WebView(this)
-        web = view
-        val frame = FrameLayout(this)
-        frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root = frame
-        setContentView(frame)
-
-        view.setBackgroundColor(Color.parseColor("#0A0C10"))
-        view.isFocusable = true
-        view.isFocusableInTouchMode = true
-        view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        // El reproductor tiene prioridad: Android no lo frena aunque haya poca memoria
-        if (android.os.Build.VERSION.SDK_INT >= 26) view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-
-        with(view.settings) {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            mediaPlaybackRequiresUserGesture = false
-            // Fluidez: se pinta por adelantado y la caché del navegador se aprovecha al máximo
-            cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
-            if (android.os.Build.VERSION.SDK_INT >= 23) offscreenPreRaster = true
-            loadWithOverviewMode = true
-            useWideViewPort = true
-            userAgentString = "$userAgentString NubeCineApp/1.0" + (if (isTv) " Android TV" else "")
-        }
+    private fun connect(url: String) {
+        Api.base = url.trimEnd('/')
         CookieManager.getInstance().setAcceptCookie(true)
-        // Los reproductores de otros servicios (iframe) necesitan sus cookies para funcionar
-        CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
-
-        // Puente JS: la web detecta window.NubeTV y activa el modo TV
-        view.addJavascriptInterface(Bridge(), "NubeTV")
-        view.addJavascriptInterface(object {
-            @JavascriptInterface fun tap() = runOnUiThread { tapCenter() }
-            @JavascriptInterface fun log(m: String) {}
-            @JavascriptInterface fun time(t: Double, d: Double) {}
-            @JavascriptInterface fun ended() {}
-        }, "NubePlayer")
-
-        // Dentro de los reproductores de otros servicios (iframes): su barra de arriba a la izquierda
-        // (idioma, servidores, pantalla completa…) se esconde sola a los 4 s sin tocar nada.
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try {
-                WebViewCompat.addDocumentStartJavaScript(view, HIDE_BAR_JS, setOf("*"))
-                WebViewCompat.addDocumentStartJavaScript(view, CONTROL_JS, setOf("*"))
-                scripts = true
-            } catch (_: Exception) {}
+        buildShell()
+        loading("Conectando…")
+        Api.run({ Api.getJson("/api/me") }, { loadCatalog { show("home") } }) { e ->
+            if (e is Api.HttpError && e.code == 401) showLogin() else showError(e)
         }
-
-        view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
-                // Solo se navega dentro del propio servidor: la publicidad no puede llevarse la app a otra web
-                return req.isForMainFrame && req.url.host != home.host
-            }
-
-            // Bloqueador de anuncios: lo que venga de servidores de publicidad no se carga
-            // (también dentro de los reproductores de otros servicios)
-            override fun shouldInterceptRequest(v: WebView, req: WebResourceRequest): WebResourceResponse? {
-                val accept = req.requestHeaders?.entries?.firstOrNull { it.key.equals("Accept", true) }?.value
-                return if (AdBlock.isAd(req.url, home.host, accept)) AdBlock.empty() else null
-            }
-
-            override fun onReceivedError(v: WebView, req: WebResourceRequest, err: WebResourceError) {
-                if (req.isForMainFrame) showConnectionError(url)
-            }
-        }
-        view.webChromeClient = object : WebChromeClient() {
-            // Botón de pantalla completa del reproductor (también los de otros servicios)
-            override fun onShowCustomView(v: View, callback: CustomViewCallback) {
-                if (customView != null) { callback.onCustomViewHidden(); return }
-                customView = v; customCallback = callback
-                root?.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                web?.visibility = View.INVISIBLE
-                setVideoMode(true)
-                v.requestFocus()
-            }
-            override fun onHideCustomView() {
-                val v = customView ?: return
-                root?.removeView(v)
-                customView = null; customCallback = null
-                web?.visibility = View.VISIBLE
-                web?.requestFocus()
-            }
-            // Ventanas emergentes de publicidad: no se abren
-            override fun onCreateWindow(v: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean = false
-        }
-        view.requestFocus()
-        view.loadUrl(url)
     }
 
-    private fun showConnectionError(url: String) {
+    private fun loadCatalog(then: () -> Unit) {
+        Api.run({ Catalog.load() }, { then() }) { e ->
+            if (e is Api.HttpError && e.code == 401) showLogin() else showError(e)
+        }
+    }
+
+    private fun showError(e: Exception) {
         if (isFinishing) return
         AlertDialog.Builder(this)
             .setTitle("No se puede conectar")
-            .setMessage("No se ha podido abrir $url.\nComprueba la conexión a Internet y que el servidor esté encendido.")
+            .setMessage("No se ha podido abrir ${Api.base}.\n${e.message ?: ""}\nComprueba la conexión a Internet.")
             .setCancelable(false)
-            .setPositiveButton("Reintentar") { _, _ -> web?.loadUrl(url) }
+            .setPositiveButton("Reintentar") { _, _ -> connect(Api.base) }
             .setNeutralButton("Cambiar servidor") { _, _ -> changeServer() }
             .setNegativeButton("Salir") { _, _ -> finish() }
             .show()
     }
 
     private fun changeServer() {
-        val current = prefs.getString("url", "") ?: ""
+        val cur = prefs.getString("url", Api.base) ?: ""
         prefs.edit().remove("url").apply()
-        web?.destroy()
-        web = null
         setContentView(View(this))
-        askForServer(current)
+        askForServer(cur)
     }
 
-    inner class Bridge {
-        @JavascriptInterface fun exit() = runOnUiThread { finish() }
-        @JavascriptInterface fun changeServer() = runOnUiThread { this@MainActivity.changeServer() }
-        @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
-        @JavascriptInterface fun isTV(): Boolean = isTv
-        /** El reproductor web pide pantalla completa (y horizontal en el móvil) al empezar un vídeo. */
-        @JavascriptInterface
-        fun fullscreen(on: Boolean) = runOnUiThread { setVideoMode(on) }
-        /** Modo VIP (bloqueador de anuncios) */
-        @JavascriptInterface fun isVip(): Boolean = AdBlock.vip
-        @JavascriptInterface fun setVip(on: Boolean) = AdBlock.setVip(this@MainActivity, on)
-        /** Hay un reproductor de otro servicio (iframe) en pantalla. */
-        @JavascriptInterface
-        fun iframeMode(on: Boolean) {
-            iframeMode = on
-            runOnUiThread {
-                handler.removeCallbacksAndMessages(AUTO)
-                if (on) { setVideoMode(true); scheduleAutoPlay() }
+    // ---------- Estructura: menú + página ----------
+    private fun buildShell() {
+        side = tv || resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
+        root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        page = FrameLayout(this)
+        // Tele: pestañas arriba y el contenido a toda pantalla por detrás. Móvil: pestañas abajo.
+        root.addView(page, FrameLayout.LayoutParams(-1, -1).apply { if (!side) bottomMargin = d(64) })
+        setContentView(root)
+    }
+
+    private fun buildNav() {
+        if (nav != null) return
+        navItems.clear()
+        val items = if (side) listOf("home" to ("" to "Inicio"), "movies" to ("" to "Películas"), "series" to ("" to "Series"),
+            "cats" to ("" to "Categorías"), "mylist" to ("" to "Mi lista"), "search" to ("⌕" to "Buscar"), "settings" to ("⚙" to ""))
+        else listOf("home" to ("⌂" to "Inicio"), "cats" to ("▦" to "Categorías"), "mylist" to ("♥" to "Mi lista"),
+            "search" to ("⌕" to "Buscar"), "settings" to ("⚙" to "Ajustes"))
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = if (side) Gravity.CENTER_VERTICAL else Gravity.CENTER
+            if (side) setPadding(d(48), d(20), d(48), d(14)) else setPadding(d(12), d(6), d(12), d(6))
+            background = if (side) GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE6050608.toInt(), 0x00050608))
+            else Ui.rect(0xF5050608.toInt(), 0f)
+        }
+        if (side) bar.addView(Ui.text(this, "NubeCine", 22f, Ui.ACCENT, true), Ui.llp(-2, -2, 0, 0, d(28)))
+        for ((key, v) in items) {
+            val item = LinearLayout(this).apply {
+                orientation = if (side) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isFocusable = true; isClickable = true
+                if (side) setPadding(d(18), d(8), d(18), d(8)) else setPadding(d(8), d(6), d(8), d(6))
+                background = Ui.focusBg(this@MainActivity, Color.TRANSPARENT, Color.WHITE, if (side) 22 else 10, ring = false)
+            }
+            val icon = Ui.text(this, v.first, if (side) 18f else 20f, Ui.MUTED, true).apply { gravity = Gravity.CENTER }
+            val label = Ui.text(this, v.second, if (side) 17f else 11f, Ui.MUTED, true).apply { maxLines = 1 }
+            item.addView(icon, LinearLayout.LayoutParams(-2, -2))
+            item.addView(label, if (side && v.first.isNotEmpty() && v.second.isNotEmpty()) Ui.llp(-2, -2, d(6)) else Ui.llp(-2, -2))
+            if (v.first.isEmpty()) icon.visibility = View.GONE
+            if (v.second.isEmpty()) label.visibility = View.GONE
+            item.setOnClickListener { show(key) }
+            item.setOnFocusChangeListener { _, _ -> markNav() }
+            navItems += key to item
+            bar.addView(item, if (side) Ui.llp(-2, -2, 0, 0, d(6)) else LinearLayout.LayoutParams(0, -1, 1f))
+            // En la tele, Ajustes va a la derecha del todo
+            if (side && key == "mylist") bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        }
+        nav = bar
+        root.addView(bar, if (side) FrameLayout.LayoutParams(-1, -2, Gravity.TOP) else FrameLayout.LayoutParams(-1, d(64), Gravity.BOTTOM))
+    }
+
+    private var navOpen = false
+
+    private fun markNav() {
+        for ((key, item) in navItems) {
+            val f = item.hasFocus(); val active = key == current || (key == "cats" && current == "section")
+            val c = if (f) Color.BLACK else if (active) Color.WHITE else Ui.MUTED
+            (item.getChildAt(0) as TextView).setTextColor(if (!f && active && !side) Ui.ACCENT else c)
+            (item.getChildAt(1) as TextView).setTextColor(c)
+            if (side && !f) item.background = if (active) Ui.rect(0x26FFFFFF, d(22).toFloat()) else Ui.focusBg(this, Color.TRANSPARENT, Color.WHITE, 22, ring = false)
+            if (side && f) item.background = Ui.rect(Color.WHITE, d(22).toFloat())
+        }
+    }
+
+    private fun loading(msg: String) {
+        page.removeAllViews()
+        page.addView(Ui.text(this, msg, 18f, Ui.MUTED).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun show(key: String, arg: String? = null) {
+        buildNav()
+        current = key
+        markNav()
+        page.removeAllViews()
+        // En la tele, Inicio/Películas/Series van a toda pantalla (la portada queda detrás de las pestañas)
+        if (side) (page.layoutParams as FrameLayout.LayoutParams).topMargin = if (key in listOf("home", "movies", "series")) 0 else d(76)
+        when (key) {
+            "home" -> if (side) drawHomeTv(null) else drawHome()
+            "movies" -> drawHomeTv("movie")
+            "series" -> drawHomeTv("series")
+            "cats" -> drawSections()
+            "section" -> drawGrid(arg ?: "", Catalog.newest(Catalog.items.filter { it.section == arg }))
+            "mylist" -> drawGrid("Mi lista", Catalog.mylist, "Aún no has añadido nada a tu lista.")
+            "search" -> drawSearch()
+            "settings" -> drawSettings()
+        }
+    }
+
+    private fun open(t: Title, autoplay: Boolean = false) {
+        startActivity(Intent(this, DetailActivity::class.java).putExtra("titleId", t.id).putExtra("autoplay", autoplay))
+    }
+    private fun play(fileId: String) = startActivity(Intent(this, PlayerActivity::class.java).putExtra("fileId", fileId))
+
+    // ---------- Inicio: portada grande y filas ----------
+    private fun drawHome() {
+        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFillViewport = true }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, d(48)) }
+        scroll.addView(col)
+        page.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        val all = Catalog.newest(Catalog.items)
+        if (all.isEmpty()) { col.addView(Ui.text(this, "Todavía no hay títulos.", 18f, Ui.MUTED), Ui.llp(-2, -2, d(48), d(48))); return }
+
+        val hero = all.firstOrNull { it.backdrop != null } ?: all.first()
+        col.addView(heroView(hero))
+        if (Catalog.cont.isNotEmpty()) addRow(col, "Seguir viendo", Catalog.cont, wide = true, sub = { t ->
+            if (t.isSeries && !t.saga) "T${t.season}:E${t.episode}" else null }) { t -> t.fileId?.let(::play) ?: open(t) }
+        if (Catalog.mylist.isNotEmpty()) addRow(col, "Mi lista", Catalog.mylist)
+        addRow(col, "Novedades", all.take(20))
+        for (s in Catalog.sections) {
+            val list = Catalog.newest(Catalog.items.filter { it.section == s })
+            if (list.isNotEmpty()) addRow(col, s, list.take(24), more = if (list.size > 24) s else null)
+        }
+        handler.post { col.findFocus() ?: col.getChildAt(0)?.findViewById<View>(HERO_PLAY)?.requestFocus() }
+    }
+
+    private fun heroView(t: Title): View {
+        val h = (resources.displayMetrics.heightPixels * 0.66).toInt()
+        val box = FrameLayout(this)
+        val img = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        box.addView(img, FrameLayout.LayoutParams(-1, -1))
+        Img.load(img, Api.img(t.backdrop ?: t.poster, true), resources.displayMetrics.widthPixels)
+        box.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF2050608.toInt(), 0x8C050608.toInt(), 0x00050608)) }, FrameLayout.LayoutParams(-1, -1))
+        box.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xFF050608.toInt(), 0x00050608)) }, FrameLayout.LayoutParams(-1, h / 2, Gravity.BOTTOM))
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(48), 0, d(48), d(36)) }
+        info.addView(Ui.text(this, "NOVEDAD", 13f, Ui.ACCENT, true).apply { letterSpacing = 0.2f })
+        info.addView(Ui.text(this, t.name.uppercase(), if (side) 44f else 32f, Color.WHITE, true).apply { setShadowLayer(18f, 0f, 4f, Color.BLACK); maxLines = 2 },
+            LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.65).toInt(), -2))
+        val meta = listOfNotNull(t.year.takeIf { it.isNotBlank() }, if (t.isSeries) (if (t.saga) "Saga" else "Serie") else "Película",
+            t.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }).joinToString("  ·  ")
+        info.addView(Ui.text(this, meta, 15f, 0xFFC9D0DC.toInt()), Ui.llp(-2, -2, 0, d(6)))
+        if (t.overview.isNotBlank()) info.addView(Ui.text(this, t.overview, 15f, 0xFFDDE2EA.toInt()).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END },
+            LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.5).toInt().coerceAtLeast(d(280)), -2).apply { topMargin = d(12) })
+        val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        btns.addView(Ui.button(this, "▶  Reproducir", true) { open(t, autoplay = true) }.apply { id = HERO_PLAY })
+        btns.addView(Ui.button(this, "ⓘ  Más información") { open(t) }, Ui.llp(-2, -2, d(12)))
+        info.addView(btns, Ui.llp(-2, -2, 0, d(20)))
+        box.addView(info, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        box.layoutParams = LinearLayout.LayoutParams(-1, h)
+        return box
+    }
+
+    private fun cardWidth() = if (side) d(132) else ((resources.displayMetrics.widthPixels - d(48)) / 3.3).toInt()
+
+    private fun addRow(col: LinearLayout, title: String, list: List<Title>, wide: Boolean = false, more: String? = null,
+                       sub: (Title) -> String? = { null }, onCard: ((Title, View, View) -> Unit)? = null, click: ((Title) -> Unit)? = null) {
+        val block = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        block.addView(Ui.text(this, title, if (side) 20f else 21f, Color.WHITE, true), Ui.llp(-2, -2, d(48), d(if (side) 10 else 22), 0, d(2)))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(d(42), d(12), d(48), d(16)); clipChildren = false; clipToPadding = false }
+        val w = if (wide) (cardWidth() * 1.75).toInt() else cardWidth()
+        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; isFocusable = false }
+        for (t in list) row.addView(Ui.poster(this, t, w, wide, sub(t), onFocus = { v ->
+            // La carátula marcada se queda a la izquierda (estilo Google TV)
+            if (side) hs.smoothScrollTo((v.left - d(42)).coerceAtLeast(0), 0)
+            onCard?.invoke(t, v, block)
+        }) { (click ?: { x -> open(x) })(t) }, Ui.llp(-2, -2, d(6), 0, d(6)))
+        if (more != null) row.addView(Ui.button(this, "Ver todo  ›") { show("section", more) }, Ui.llp(-2, -2, d(10), d(80)))
+        hs.addView(row)
+        block.addView(hs, LinearLayout.LayoutParams(-1, -2))
+        col.addView(block, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    // ---------- Inicio en la tele (estilo Google TV): fondo y ficha del título marcado, filas debajo ----------
+    private fun drawHomeTv(type: String?) {
+        val all = Catalog.newest(Catalog.items.filter { type == null || it.type == type })
+        val screenH = resources.displayMetrics.heightPixels
+        val screenW = resources.displayMetrics.widthPixels
+        val bg = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        page.addView(bg, FrameLayout.LayoutParams(-1, (screenH * 0.78).toInt(), Gravity.TOP or Gravity.END))
+        page.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF050608.toInt(), 0xD9050608.toInt(), 0x40050608, 0x00050608)) }, FrameLayout.LayoutParams(-1, -1))
+        page.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xFF050608.toInt(), 0xFF050608.toInt(), 0x00050608)) }, FrameLayout.LayoutParams(-1, (screenH * 0.62).toInt(), Gravity.BOTTOM))
+        if (all.isEmpty()) {
+            page.addView(Ui.text(this, "Todavía no hay títulos.", 18f, Ui.MUTED), FrameLayout.LayoutParams(-2, -2).apply { leftMargin = d(48); topMargin = d(110) }); return
+        }
+        // Ficha del título marcado
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tTitle = Ui.text(this, "", 38f, Color.WHITE, true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setShadowLayer(16f, 0f, 3f, Color.BLACK) }
+        val tMeta = Ui.text(this, "", 15f, 0xFFC9D0DC.toInt())
+        val tOver = Ui.text(this, "", 15f, 0xFFDDE2EA.toInt()).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(0f, 1.2f) }
+        info.addView(tTitle, LinearLayout.LayoutParams((screenW * 0.55).toInt(), -2))
+        info.addView(tMeta, Ui.llp(-2, -2, 0, d(6)))
+        info.addView(tOver, LinearLayout.LayoutParams((screenW * 0.45).toInt(), -2).apply { topMargin = d(10) })
+        page.addView(info, FrameLayout.LayoutParams(-2, -2).apply { leftMargin = d(48); topMargin = d(92) })
+        var shown: Title? = null
+        val showInfo = Runnable {
+            val t = shown ?: return@Runnable
+            tTitle.text = t.name
+            tMeta.text = listOfNotNull(t.year.takeIf { it.isNotBlank() }, if (t.isSeries) (if (t.saga) "Saga" else "Serie") else "Película",
+                t.genres.take(3).joinToString(", ").takeIf { it.isNotBlank() }, t.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "★ $it" }).joinToString("  ·  ")
+            tOver.text = t.overview
+            Img.load(bg, Api.img(t.backdrop ?: t.poster, true), screenW)
+        }
+        fun pick(t: Title) { shown = t; handler.removeCallbacks(showInfo); handler.postDelayed(showInfo, 220) }
+        pick(all.firstOrNull { it.backdrop != null } ?: all.first())
+
+        // Filas en la mitad de abajo; la fila marcada sube arriba del todo
+        val rowsH = (screenH * 0.5).toInt()
+        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipChildren = false; isFocusable = false }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, rowsH); clipChildren = false; clipToPadding = false }
+        scroll.addView(col)
+        page.addView(scroll, FrameLayout.LayoutParams(-1, rowsH, Gravity.BOTTOM))
+        val onCard: (Title, View, View) -> Unit = { t, _, block -> pick(t); scroll.smoothScrollTo(0, block.top) }
+        if (type == null && Catalog.cont.isNotEmpty()) addRow(col, "Seguir viendo", Catalog.cont, wide = true, sub = { t ->
+            if (t.isSeries && !t.saga) "T${t.season}:E${t.episode}" else null }, onCard = onCard) { t -> t.fileId?.let(::play) ?: open(t) }
+        if (type == null && Catalog.mylist.isNotEmpty()) addRow(col, "Mi lista", Catalog.mylist, onCard = onCard)
+        addRow(col, "Novedades", all.take(20), onCard = onCard)
+        for (s in Catalog.sections) {
+            val list = Catalog.newest(Catalog.items.filter { it.section == s && (type == null || it.type == type) })
+            if (list.isNotEmpty()) addRow(col, s, list.take(24), more = if (list.size > 24) s else null, onCard = onCard)
+        }
+        handler.post { (col.getChildAt(0) as? ViewGroup)?.let { b -> ((b.getChildAt(1) as? ViewGroup)?.getChildAt(0) as? ViewGroup)?.getChildAt(0)?.requestFocus() } }
+    }
+
+    // ---------- Categorías ----------
+    private fun drawSections() {
+        val scroll = ScrollView(this)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(48), d(40), d(48), d(40)) }
+        scroll.addView(col)
+        page.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        col.addView(Ui.text(this, "Categorías", 30f, Color.WHITE, true), Ui.llp(-2, -2, 0, 0, 0, d(20)))
+        var line: LinearLayout? = null
+        val per = if (side) 3 else 2
+        Catalog.sections.forEachIndexed { i, s ->
+            if (i % per == 0) { line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; col.addView(line, Ui.llp(-1, -2, 0, 0, 0, d(12))) }
+            val n = Catalog.items.count { it.section == s }
+            val b = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; isFocusable = true; isClickable = true
+                setPadding(d(22), d(20), d(22), d(20))
+                background = Ui.focusBg(this@MainActivity, Ui.BG3, 0xFF1F2633.toInt(), 12)
+                setOnClickListener { show("section", s) }
+            }
+            b.addView(Ui.text(this, s, 19f, Color.WHITE, true))
+            b.addView(Ui.text(this, "$n título" + if (n == 1) "" else "s", 13f, Ui.MUTED), Ui.llp(-2, -2, 0, d(4)))
+            line?.addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = d(12) })
+        }
+        handler.post { col.getChildAt(1)?.let { (it as? LinearLayout)?.getChildAt(0)?.requestFocus() } }
+    }
+
+    // ---------- Cuadrícula (una categoría, Mi lista, resultados de búsqueda) ----------
+    private fun grid(list: List<Title>): RecyclerView {
+        val w = cardWidth()
+        val avail = resources.displayMetrics.widthPixels - d(80)
+        val span = (avail / (w + d(14))).coerceAtLeast(2)
+        val rv = RecyclerView(this).apply {
+            layoutManager = GridLayoutManager(this@MainActivity, span)
+            setPadding(d(40), d(8), d(40), d(40)); clipToPadding = false; clipChildren = false
+            isFocusable = false; descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        rv.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun getItemCount() = list.size
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+                object : RecyclerView.ViewHolder(FrameLayout(this@MainActivity).apply {
+                    layoutParams = RecyclerView.LayoutParams(-1, -2); setPadding(d(7), d(8), d(7), d(8)); clipChildren = false
+                }) {}
+            override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
+                val f = h.itemView as FrameLayout
+                f.removeAllViews()
+                val t = list[pos]
+                f.addView(Ui.poster(this@MainActivity, t, w, false, t.year) { open(t) }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL))
             }
         }
+        return rv
     }
 
-    // ---------- Modo vídeo: horizontal y sin barras del sistema ----------
-    private fun setVideoMode(on: Boolean) {
-        if (!isTv) {
-            requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private fun drawGrid(title: String, list: List<Title>, empty: String = "No hay títulos.") {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(Ui.text(this, title, 30f, Color.WHITE, true), Ui.llp(-2, -2, d(48), d(36), 0, d(10)))
+        if (list.isEmpty()) col.addView(Ui.text(this, empty, 17f, Ui.MUTED), Ui.llp(-2, -2, d(48), d(10)))
+        else {
+            val rv = grid(list)
+            col.addView(rv, LinearLayout.LayoutParams(-1, 0, 1f))
+            rv.post { rv.getChildAt(0)?.let { (it as? ViewGroup)?.getChildAt(0)?.requestFocus() } }
         }
-        App.immersive(this)
+        page.addView(col, FrameLayout.LayoutParams(-1, -1))
     }
 
-    // ---------- Botón Atrás del mando ----------
-    /** Play/Pausa o avanzar/retroceder en el vídeo del reproductor (si no se encuentra el vídeo, se toca el centro) */
-    private fun control(cmd: String) {
-        val w = web
-        if (w == null || !scripts) { if (cmd == "__nb_toggle" || cmd == "__nb_play") tapCenter(); return }
-        w.evaluateJavascript("(function(){var f=document.querySelector('#ip-frame iframe');if(!f)return '0';window.__nbDone=false;try{f.contentWindow.postMessage('$cmd','*')}catch(e){}return '1'})()") { r ->
-            if (r != "\"1\"") { if (cmd == "__nb_toggle") tapCenter(); return@evaluateJavascript }
-            if (cmd == "__nb_toggle" || cmd == "__nb_play") handler.postDelayed({
-                w.evaluateJavascript("window.__nbDone ? '1' : '0'") { d -> if (d != "\"1\"") tapCenter() }
-            }, 450)
+    // ---------- Buscar ----------
+    private fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+
+    private fun drawSearch() {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(Ui.text(this, "Buscar", 30f, Color.WHITE, true), Ui.llp(-2, -2, d(48), d(36), 0, d(12)))
+        val input = EditText(this).apply {
+            hint = "Título de la película o serie…"; setHintTextColor(Ui.MUTED); setTextColor(Color.WHITE); textSize = 19f
+            setSingleLine(); imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setPadding(d(18), d(14), d(18), d(14))
+            background = Ui.focusBg(this@MainActivity, Ui.BG3, Ui.BG3, 10)
         }
-    }
-
-    /** Al abrir el reproductor: se pulsa Play solo (Ajustes de la app no hacen falta) */
-    private fun scheduleAutoPlay() {
-        listOf(3500L, 7000L, 11000L).forEachIndexed { n, ms ->
-            handler.postAtTime({
-                if (!iframeMode) return@postAtTime
-                if (n == 0) control("__nb_play")
-                else web?.evaluateJavascript("(function(){var f=document.querySelector('#ip-frame iframe');if(f)try{f.contentWindow.postMessage('__nb_play','*')}catch(e){}})()", null)
-            }, AUTO, android.os.SystemClock.uptimeMillis() + ms)
+        col.addView(input, Ui.llp(-1, -2, d(48), 0, d(48), d(12)))
+        val results = FrameLayout(this)
+        col.addView(results, LinearLayout.LayoutParams(-1, 0, 1f))
+        page.addView(col, FrameLayout.LayoutParams(-1, -1))
+        val run = Runnable {
+            val q = norm(input.text.toString().trim())
+            results.removeAllViews()
+            if (q.length < 2) {
+                results.addView(Ui.text(this, "Escribe al menos 2 letras.", 16f, Ui.MUTED), FrameLayout.LayoutParams(-2, -2).apply { leftMargin = d(48) })
+                return@Runnable
+            }
+            val found = Catalog.items.filter { norm(it.name).contains(q) }.sortedBy { !norm(it.name).startsWith(q) }
+            if (found.isEmpty()) results.addView(Ui.text(this, "Sin resultados.", 16f, Ui.MUTED), FrameLayout.LayoutParams(-2, -2).apply { leftMargin = d(48) })
+            else results.addView(grid(found), FrameLayout.LayoutParams(-1, -1))
         }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { handler.removeCallbacks(run); handler.postDelayed(run, 300) }
+        })
+        input.setOnEditorActionListener { _, _, _ -> handler.removeCallbacks(run); run.run(); results.requestFocus(); true }
+        run.run()
+        input.requestFocus()
     }
 
-    // "Toque" en el centro de la pantalla: pulsa el botón ▶ de los reproductores de otros servicios
-    private fun tapCenter() {
-        val target: View = customView ?: web ?: return
-        val x = target.width / 2f; val y = target.height / 2f
-        val t = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
-        val up = MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, x, y, 0)
-        target.dispatchTouchEvent(down); target.dispatchTouchEvent(up)
-        down.recycle(); up.recycle()
+    // ---------- Ajustes ----------
+    private fun drawSettings() {
+        val scroll = ScrollView(this)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(d(48), d(36), d(48), d(36)) }
+        scroll.addView(col)
+        page.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        col.addView(Ui.text(this, "Ajustes", 30f, Color.WHITE, true), Ui.llp(-2, -2, 0, 0, 0, d(20)))
+        lateinit var vip: TextView
+        vip = Ui.button(this, vipText()) { AdBlock.setVip(this, !AdBlock.vip); vip.text = vipText() }
+        col.addView(vip, Ui.llp(-2, -2, 0, 0, 0, d(6)))
+        col.addView(Ui.text(this, "El modo VIP bloquea la publicidad y las ventanas emergentes de los reproductores.", 14f, Ui.MUTED), Ui.llp(-2, -2, 0, 0, 0, d(22)))
+        lateinit var auto: TextView
+        auto = Ui.button(this, autoText()) {
+            App.prefs(this).edit().putBoolean("autoplay", !App.prefs(this).getBoolean("autoplay", true)).apply(); auto.text = autoText()
+        }
+        col.addView(auto, Ui.llp(-2, -2, 0, 0, 0, d(6)))
+        col.addView(Ui.text(this, "Al abrir una película, la app pulsa Play sola en el reproductor del servidor.", 14f, Ui.MUTED), Ui.llp(-2, -2, 0, 0, 0, d(22)))
+        col.addView(Ui.button(this, "↻  Actualizar catálogo") { loading("Actualizando…"); loadCatalog { show("home") } }, Ui.llp(-2, -2, 0, 0, 0, d(12)))
+        col.addView(Ui.button(this, "Cambiar servidor") { changeServer() }, Ui.llp(-2, -2, 0, 0, 0, d(12)))
+        col.addView(Ui.button(this, "Cerrar sesión") {
+            Api.run({ try { Api.postJson("/api/logout") } catch (_: Exception) {} }, {
+                CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); showLogin()
+            })
+        }, Ui.llp(-2, -2, 0, 0, 0, d(12)))
+        col.addView(Ui.button(this, "Salir de la app") { finish() }, Ui.llp(-2, -2, 0, 0, 0, d(24)))
+        col.addView(Ui.text(this, "Versión ${BuildConfig.VERSION_NAME} · ${Api.base}", 13f, Ui.MUTED))
+        vip.requestFocus()
+    }
+    private fun autoText() = if (App.prefs(this).getBoolean("autoplay", true)) "▶  Reproducción automática: activada" else "Reproducción automática: desactivada"
+    private fun vipText() = if (AdBlock.vip) "👑  Modo VIP: activado" else "Modo VIP: desactivado"
+
+    // ---------- Inicio de sesión ----------
+    private fun showLogin() {
+        nav?.let { root.removeView(it) }; nav = null
+        (page.layoutParams as FrameLayout.LayoutParams).apply { leftMargin = 0; topMargin = 0; bottomMargin = 0 }; page.requestLayout()
+        page.removeAllViews()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(d(32), d(32), d(32), d(32))
+            background = Ui.rect(Ui.BG2, d(16).toFloat(), 1, 0xFF222838.toInt())
+        }
+        box.addView(Ui.text(this, "NubeCine", 30f, Color.WHITE, true))
+        box.addView(Ui.text(this, "Inicia sesión para ver el catálogo", 15f, Ui.MUTED), Ui.llp(-2, -2, 0, d(4), 0, d(20)))
+        fun field(h: String, pass: Boolean = false) = EditText(this).apply {
+            hint = h; setHintTextColor(Ui.MUTED); setTextColor(Color.WHITE); setSingleLine(); textSize = 17f
+            inputType = if (pass) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT
+            setPadding(d(16), d(12), d(16), d(12)); background = Ui.focusBg(this@MainActivity, Ui.BG, Ui.BG, 8)
+        }
+        val user = field("Usuario"); val pass = field("Contraseña", true)
+        val code = field("Código de verificación (2FA)").apply { visibility = View.GONE; inputType = InputType.TYPE_CLASS_NUMBER }
+        val err = Ui.text(this, "", 14f, 0xFFFF6B6B.toInt())
+        box.addView(user, Ui.llp(-1, -2, 0, 0, 0, d(10)))
+        box.addView(pass, Ui.llp(-1, -2, 0, 0, 0, d(10)))
+        box.addView(code, Ui.llp(-1, -2, 0, 0, 0, d(10)))
+        box.addView(err, Ui.llp(-1, -2, 0, 0, 0, d(8)))
+        val go = Ui.button(this, "Entrar", true) {
+            err.text = ""
+            val body = JSONObject().put("username", user.text.toString().trim()).put("password", pass.text.toString())
+            if (code.visibility == View.VISIBLE) body.put("code", code.text.toString().trim())
+            Api.run({ Api.postJson("/api/login", body) }, { buildShellAgain(); loading("Cargando…"); loadCatalog { show("home") } }) { e ->
+                if (e is Api.HttpError && e.body?.optBoolean("need2fa") == true) { code.visibility = View.VISIBLE; code.requestFocus() }
+                err.text = e.message ?: "No se pudo entrar"
+            }
+        }
+        box.addView(go, Ui.llp(-1, -2))
+        pass.setOnEditorActionListener { _, _, _ -> go.performClick(); true }
+        val wrap = FrameLayout(this)
+        wrap.addView(box, FrameLayout.LayoutParams(d(420).coerceAtMost(resources.displayMetrics.widthPixels - d(32)), -2, Gravity.CENTER))
+        page.addView(ScrollView(this).apply { isFillViewport = true; addView(wrap) }, FrameLayout.LayoutParams(-1, -1))
+        user.requestFocus()
     }
 
+    private fun buildShellAgain() {
+        (page.layoutParams as FrameLayout.LayoutParams).apply { if (!side) bottomMargin = d(64) }
+        page.requestLayout()
+    }
+
+    // ---------- Mando y ciclo de vida ----------
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Atrás con un vídeo a pantalla completa: se sale de la pantalla completa
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && customView != null) {
-            if (event.action == KeyEvent.ACTION_UP) customCallback?.onCustomViewHidden()
-            return true
-        }
-        // Con un reproductor de otro servicio: OK / Play-Pausa tocan su botón ▶, Siguiente pasa de episodio
-        if (iframeMode || customView != null) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                    if (event.action == KeyEvent.ACTION_UP) control("__nb_toggle")
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (event.action == KeyEvent.ACTION_UP) control("__nb_seek:10"); return true }
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> { if (event.action == KeyEvent.ACTION_UP) control("__nb_seek:-10"); return true }
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
-                    if (event.action == KeyEvent.ACTION_UP) web?.evaluateJavascript("window.showPlayerBar && window.showPlayerBar(true)", null)
-                    return true
-                }
-                KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                    if (event.action == KeyEvent.ACTION_UP) web?.evaluateJavascript("document.querySelector('#ip-next') && document.querySelector('#ip-next').click()", null)
-                    return true
-                }
-            }
-        }
-        val view = web
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && view != null) {
+        val bar = nav
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && bar != null) {
             if (event.action == KeyEvent.ACTION_UP) {
-                // La web decide: cerrar reproductor, volver atrás... Si devuelve false, salimos.
-                view.evaluateJavascript("(window.handleBack && window.handleBack()) ? '1' : '0'") { r ->
-                    if (r != "\"1\"") finish()
+                when {
+                    // Tele: Atrás primero sube a las pestañas (como en Google TV)
+                    side && !bar.hasFocus() -> (navItems.firstOrNull { it.first == current || (current == "section" && it.first == "cats") }?.second ?: navItems.first().second).requestFocus()
+                    current != "home" -> show("home")
+                    else -> finish()
                 }
             }
             return true
@@ -330,26 +536,24 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) setVideoMode(customView != null)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        updateHandler.removeCallbacks(periodicUpdate)
-        CookieManager.getInstance().flush()
-        web?.onPause()
+        if (hasFocus) App.immersive(this)
     }
 
     override fun onResume() {
         super.onResume()
-        web?.onResume()
-        updateHandler.removeCallbacks(periodicUpdate)
+        handler.removeCallbacks(periodicUpdate)
         periodicUpdate.run() // busca y descarga actualizaciones de la app
+        // Al volver de una ficha o del reproductor: catálogo al día (Seguir viendo, Mi lista…)
+        if (nav != null && System.currentTimeMillis() - Catalog.loadedAt > 30_000) {
+            Api.run({ Catalog.load() }, { if (current in listOf("home", "movies", "series", "mylist")) show(current) })
+        }
     }
 
-    override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
-        web?.destroy()
-        super.onDestroy()
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(periodicUpdate)
+        CookieManager.getInstance().flush()
     }
+
+    companion object { private const val HERO_PLAY = 0x7f0a1001 }
 }
