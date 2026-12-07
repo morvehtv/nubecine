@@ -16,6 +16,7 @@ import java.net.URL
 object AdBlock {
     // Lista básica (redes de publicidad, ventanas emergentes y anuncios de vídeo)
     private val builtIn = setOf(
+        "acscdn.com", "usrpubtrck.com", "rapidadexchange.com", "chaldeedaws.com", "zymicweanie.com", "pigyardocrea.cyou",
         "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
         "pagead2.googlesyndication.com", "imasdk.googleapis.com", "2mdn.net", "googletagservices.com",
         "googletagmanager.com", "google-analytics.com", "adnxs.com", "adsrvr.org", "rubiconproject.com",
@@ -34,7 +35,7 @@ object AdBlock {
         "crittereasilyhangover.com", "llvpn.com", "displayvertising.com", "luugy.com", "region1.google-analytics.com",
     )
     // Dominios de publicidad "desechables" (cambian cada pocos días): terminaciones típicas
-    private val adTlds = setOf("cfd", "qpon", "sbs", "bond", "autos", "beauty", "boats", "hair", "makeup", "quest")
+    private val adTlds = setOf("cfd", "qpon", "cyou", "sbs", "bond", "autos", "beauty", "boats", "hair", "makeup", "quest")
     // Direcciones típicas de anuncios de vídeo y ventanas emergentes
     private val adPath = Regex("(/pop(under)?[\\w.-]*\\.js|/dnsads|/vast[/?._-]|/vmap[/?._-]|ovpaid|preroll|adsbygoogle|/ads?\\.js|/adserver|/afallback)", RegexOption.IGNORE_CASE)
     private val media = Regex("\\.(m3u8|mp4|m4s|ts|mkv|webm|vtt|srt|key)(\\?|$)", RegexOption.IGNORE_CASE)
