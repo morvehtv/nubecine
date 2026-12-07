@@ -115,6 +115,7 @@ class PlayerActivity : Activity() {
         servers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(d(24), d(28), d(24), d(18)) }
         bottomBar = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            isFocusable = false // solo sus botones se pueden marcar (si no, el mando se quedaba "atrapado" aquí)
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xE6000000.toInt(), 0x00000000))
             addView(servers)
         }
@@ -363,7 +364,7 @@ class PlayerActivity : Activity() {
     }
 
     // Diagnóstico temporal: las primeras teclas del mando se mandan al servidor para ver qué llega
-    private var diagLeft = 12
+    private var diagLeft = 40
     private fun diag(msg: String) {
         if (diagLeft-- <= 0) return
         val text = "DIAG v${BuildConfig.VERSION_NAME} ${android.os.Build.MODEL}: $msg"
@@ -372,7 +373,7 @@ class PlayerActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val up = event.action == KeyEvent.ACTION_UP
-        if (up) diag("key=${event.keyCode} (${KeyEvent.keyCodeToString(event.keyCode)}) bars=$barsOn inBars=${topBar.hasFocus() || bottomBar.hasFocus()} scripts=$scripts custom=${customView != null} focus=${currentFocus?.javaClass?.simpleName}")
+        if (up) diag("key=${event.keyCode} (${KeyEvent.keyCodeToString(event.keyCode)}) bars=$barsOn inBars=${currentFocus is TextView && (topBar.hasFocus() || bottomBar.hasFocus())} scripts=$scripts custom=${customView != null} focus=${currentFocus?.javaClass?.simpleName}")
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (up) {
                 when {
@@ -391,7 +392,8 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_MEDIA_NEXT -> { if (up) playNext(); return true }
         }
         if (barsOn) {
-            val inBars = topBar.hasFocus() || bottomBar.hasFocus()
+            val f = currentFocus
+            val inBars = f is TextView && (topBar.hasFocus() || bottomBar.hasFocus())
             if (!inBars) {
                 // Barra a la vista pero sin ningún botón marcado: OK es Play/Pausa y las flechas entran en la barra
                 when (event.keyCode) {
