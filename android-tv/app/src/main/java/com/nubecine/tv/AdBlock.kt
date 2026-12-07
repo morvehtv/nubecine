@@ -16,7 +16,7 @@ import java.net.URL
 object AdBlock {
     // Lista básica (redes de publicidad, ventanas emergentes y anuncios de vídeo)
     private val builtIn = setOf(
-        "acscdn.com", "usrpubtrck.com", "rapidadexchange.com", "chaldeedaws.com", "zymicweanie.com", "pigyardocrea.cyou",
+        "acscdn.com", "smockeddesmoid.qpon", "gettermutchesspins.cyou", "c2eqhi2xgrtyubzvvpw6b4w.cfd", "crittereasilyhangover.com", "displayvertising.com", "adsco.re", "llvpn.com", "usrpubtrck.com", "rapidadexchange.com", "chaldeedaws.com", "zymicweanie.com", "pigyardocrea.cyou",
         "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
         "pagead2.googlesyndication.com", "imasdk.googleapis.com", "2mdn.net", "googletagservices.com",
         "googletagmanager.com", "google-analytics.com", "adnxs.com", "adsrvr.org", "rubiconproject.com",
@@ -76,7 +76,7 @@ object AdBlock {
 
     /** Dominios que ya han servido vídeo (m3u8, mp4, ts…): nunca se bloquean, para que el vídeo no se corte */
     private val mediaDomains = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
-    private val scriptOrPage = Regex("(\\.(js|mjs|html?|php|aspx?)$|^/?$)", RegexOption.IGNORE_CASE)
+    @Suppress("unused") private val scriptOrPage = Regex("(\\.(js|mjs|html?|php|aspx?)$|^/?$)", RegexOption.IGNORE_CASE)
 
     /** ¿Es de publicidad? (por el dominio, por un dominio desechable o por la dirección) */
     fun isAd(url: android.net.Uri, keepHost: String?, accept: String? = null): Boolean {
@@ -93,15 +93,26 @@ object AdBlock {
         // 2) El vídeo nunca se toca, y el dominio que lo sirve queda permitido
         if (media.containsMatchIn(path)) { mediaDomains.add(reg); return false }
         if (reg in mediaDomains) return false
-        // 3) Reglas "por pinta" (dominios desechables) solo para scripts y páginas: los trozos de vídeo
-        // de muchos servidores vienen de dominios raros y no se deben cortar
-        val pageLike = scriptOrPage.containsMatchIn(path) || (accept?.contains("text/html") == true)
-        if (parts.size >= 2 && pageLike) {
+        // 3) Dominios desechables (terminaciones raras o nombres aleatorios con números): publicidad.
+        // Los del vídeo ya están permitidos arriba (incluidos los que aparecen dentro de las listas m3u8).
+        if (parts.size >= 2) {
             if (parts.last() in adTlds) return true
             val name = parts[parts.size - 2]
             if (name.length >= 12 && name.count { it.isDigit() } >= 3 && name.any { it.isLetter() }) return true
         }
         return false
+    }
+
+    /** Lista de reproducción (m3u8): los dominios de sus trozos de vídeo quedan permitidos */
+    fun allowFromPlaylist(text: String, base: String) {
+        for (line in text.lineSequence()) {
+            val l = line.trim()
+            if (l.isEmpty() || (l.startsWith("#") && !l.contains("URI="))) continue
+            val u = if (l.startsWith("#")) Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1) ?: continue else l
+            val host = try { android.net.Uri.parse(java.net.URL(java.net.URL(base), u).toString()).host } catch (_: Exception) { null } ?: continue
+            val parts = host.lowercase().split('.')
+            if (parts.size >= 2) mediaDomains.add(parts[parts.size - 2] + "." + parts.last())
+        }
     }
 
     private fun listed(host: String): Boolean {

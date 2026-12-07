@@ -181,7 +181,10 @@ class PlayerActivity : Activity() {
             override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean = req.isForMainFrame
             override fun shouldInterceptRequest(v: WebView, req: WebResourceRequest): WebResourceResponse? {
                 val accept = req.requestHeaders?.entries?.firstOrNull { it.key.equals("Accept", true) }?.value
-                return if (AdBlock.isAd(req.url, home, accept)) AdBlock.empty() else null
+                if (AdBlock.isAd(req.url, home, accept)) return AdBlock.empty()
+                // Listas m3u8: se leen para dejar pasar los trozos de vídeo aunque vengan de dominios raros
+                if (AdBlock.vip && req.method == "GET" && (req.url.path ?: "").endsWith(".m3u8", true)) return playlist(req)
+                return null
             }
         }
         view.webChromeClient = object : WebChromeClient() {
@@ -198,6 +201,25 @@ class PlayerActivity : Activity() {
             override fun onCreateWindow(v: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean = false
         }
     }
+
+    /** Descarga una lista m3u8 en nombre del reproductor, apunta sus dominios y se la entrega tal cual */
+    private fun playlist(req: WebResourceRequest): WebResourceResponse? = try {
+        val url = req.url.toString()
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 15000; c.readTimeout = 20000
+        req.requestHeaders?.forEach { (k, v) -> if (!k.equals("Accept-Encoding", true) && !k.equals("Range", true)) c.setRequestProperty(k, v) }
+        android.webkit.CookieManager.getInstance().getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
+        val code = c.responseCode
+        if (code != 200) { c.disconnect(); null } else {
+            val text = c.inputStream.bufferedReader().use { it.readText() }
+            c.disconnect()
+            AdBlock.allowFromPlaylist(text, url)
+            val origin = req.requestHeaders?.entries?.firstOrNull { it.key.equals("Origin", true) }?.value ?: "*"
+            WebResourceResponse("application/vnd.apple.mpegurl", "utf-8", 200, "OK",
+                mapOf("Access-Control-Allow-Origin" to origin, "Access-Control-Allow-Credentials" to "true", "Cache-Control" to "no-cache"),
+                java.io.ByteArrayInputStream(text.toByteArray()))
+        }
+    } catch (_: Exception) { null }
 
     private fun load(i: Int) {
         val p = players.getOrNull(i) ?: return
