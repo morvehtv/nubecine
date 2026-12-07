@@ -199,6 +199,9 @@ class MainActivity : Activity() {
         /** El reproductor web pide pantalla completa (y horizontal en el móvil) al empezar un vídeo. */
         @JavascriptInterface
         fun fullscreen(on: Boolean) = runOnUiThread { setVideoMode(on) }
+        /** Modo VIP (bloqueador de anuncios) */
+        @JavascriptInterface fun isVip(): Boolean = AdBlock.vip
+        @JavascriptInterface fun setVip(on: Boolean) = AdBlock.setVip(this@MainActivity, on)
         /** Hay un reproductor de otro servicio (iframe) en pantalla. */
         @JavascriptInterface
         fun iframeMode(on: Boolean) { iframeMode = on }

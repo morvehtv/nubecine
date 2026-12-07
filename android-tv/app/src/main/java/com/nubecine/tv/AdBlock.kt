@@ -31,10 +31,13 @@ object AdBlock {
         "yandex.ru/ads", "an.yandex.ru", "mc.yandex.ru", "adfox.ru", "bngpt.com", "whos.amung.us",
     )
     @Volatile private var hosts: Set<String> = builtIn
+    /** Modo VIP: con él activado se bloquea toda la publicidad (se guarda en el aparato) */
+    @Volatile var vip = true
     private const val LIST_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
     private const val WEEK = 7L * 24 * 3600 * 1000
 
     fun init(ctx: Context) {
+        vip = ctx.getSharedPreferences("nubecine", Context.MODE_PRIVATE).getBoolean("vip", true)
         val file = File(ctx.filesDir, "adhosts.txt")
         Thread {
             try {
@@ -64,6 +67,7 @@ object AdBlock {
 
     /** ¿Es de publicidad? (el dominio o cualquiera de sus dominios padre está en la lista) */
     fun isAd(host: String?, keepHost: String?): Boolean {
+        if (!vip) return false
         var h = (host ?: return false).lowercase()
         if (keepHost != null && (h == keepHost || h.endsWith(".$keepHost"))) return false
         val set = hosts
@@ -73,6 +77,11 @@ object AdBlock {
             if (i < 0 || h.indexOf('.', i + 1) < 0) return false
             h = h.substring(i + 1)
         }
+    }
+
+    fun setVip(ctx: Context, on: Boolean) {
+        vip = on
+        ctx.getSharedPreferences("nubecine", Context.MODE_PRIVATE).edit().putBoolean("vip", on).apply()
     }
 
     /** Respuesta vacía para lo bloqueado */

@@ -728,6 +728,7 @@ async function renderIframePlayer(fileId) {
     <div class="iplayer-bar">
       <button class="btn small focusable" id="ip-back">← Volver</button>
       <div class="iplayer-title"><b>${esc(info.title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>
+      ${window.NubeTV && window.NubeTV.isVip ? `<button class="btn small ghost focusable" id="ip-vip">${window.NubeTV.isVip() ? '👑 VIP' : 'VIP: no'}</button>` : ''}
       ${info.next ? `<a class="btn small focusable" href="#/ver/${esc(info.next.fileId)}" id="ip-next">Siguiente ›</a>` : ''}
     </div>
     <div class="iplayer-frame" id="ip-frame"></div>
@@ -751,6 +752,11 @@ async function renderIframePlayer(fileId) {
   load(pick);
   $('.iplayer-servers')?.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) load(+b.dataset.i); });
 
+  if ($('#ip-vip')) $('#ip-vip').onclick = (e) => {
+    const on = !window.NubeTV.isVip(); window.NubeTV.setVip(on);
+    e.currentTarget.textContent = on ? '👑 VIP' : 'VIP: no';
+    toast(on ? '👑 Modo VIP: sin anuncios' : 'Modo VIP desactivado'); load(pick); // se recarga el reproductor
+  };
   $('#ip-back').onclick = () => { if (EMBED) return location.replace('#/'); if (state.depth > 0) history.back(); else go('/t/' + info.titleId); };
   // Se apunta como "visto" para Seguir viendo (el vídeo de otro servicio no informa del minuto)
   if (info.type === 'series') api('/api/progress', { method: 'POST', body: { fileId, t: 1, d: 100 } }).catch(() => {});
@@ -1059,6 +1065,8 @@ async function renderAccount() {
     <div class="panel"><h3>${esc(state.me.username)}</h3><p>${state.me.admin ? 'Administrador' : 'Usuario'}</p>
       <div class="actions"><button class="btn focusable" id="logout">Cerrar sesión</button>
       ${window.NubeTV ? '<button class="btn ghost focusable" id="server">Cambiar servidor</button>' : ''}</div></div>
+    ${window.NubeTV && window.NubeTV.isVip ? `<div class="panel"><h3>👑 Modo VIP</h3><p>Bloquea la publicidad de los reproductores: sin anuncios antes de empezar, ni durante el vídeo, ni ventanas emergentes.<br><span class="muted">Si algún servicio no reproduce con el modo VIP (algunos detectan el bloqueo), desactívalo para ese vídeo.</span></p>
+      <label class="vip-switch"><input type="checkbox" class="focusable" id="vip" ${window.NubeTV.isVip() ? 'checked' : ''}> <span id="vip-label">${window.NubeTV.isVip() ? 'Activado' : 'Desactivado'}</span></label></div>` : ''}
     <div class="panel"><h3>Dispositivos conectados</h3><p>Si ves alguno que no reconoces, cierra sesión en todos y cambia la contraseña.</p>
       <div id="devices" class="small-list">Cargando…</div>
       <button class="btn small focusable" id="logout-others" style="margin-top:12px">Cerrar sesión en los demás</button></div>
@@ -1069,6 +1077,7 @@ async function renderAccount() {
       <div class="error" id="err"></div><button class="btn primary focusable">Guardar</button></form></div>`;
   $('#logout').onclick = async () => { await api('/api/logout', { method: 'POST' }); state.me = null; state.sections = null; stopLive(); go('/login'); };
   if ($('#server')) $('#server').onclick = () => window.NubeTV.changeServer();
+  if ($('#vip')) $('#vip').onchange = (e) => { window.NubeTV.setVip(e.target.checked); $('#vip-label').textContent = e.target.checked ? 'Activado' : 'Desactivado'; toast(e.target.checked ? '👑 Modo VIP activado: sin anuncios' : 'Modo VIP desactivado'); };
   $('#pw').onsubmit = async (e) => {
     e.preventDefault();
     try { await api('/api/password', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); e.target.reset(); $('#err').textContent = ''; toast('Contraseña cambiada'); loadDevices(); }

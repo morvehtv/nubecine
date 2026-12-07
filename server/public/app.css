@@ -284,3 +284,6 @@ body.tv * { cursor: none; }
 .tmdb-hit { display: flex; align-items: center; gap: 10px; text-align: left; background: var(--bg-3); border: 1px solid var(--line); border-radius: 8px; padding: 6px; cursor: pointer; }
 .tmdb-hit img, .tmdb-hit .noimg { width: 40px; height: 60px; object-fit: cover; border-radius: 4px; background: var(--bg-2); flex: none; }
 .tabs .chip input { margin: 0 6px 0 0; }
+
+.vip-switch { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; cursor: pointer; padding: 8px 12px; border-radius: 10px; background: var(--bg-3); }
+.vip-switch input { width: 22px; height: 22px; accent-color: var(--accent); }
