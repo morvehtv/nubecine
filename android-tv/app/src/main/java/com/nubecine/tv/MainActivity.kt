@@ -323,22 +323,38 @@ private const val HIDE_BAR_JS = """
     s.textContent = '.' + CLS + '{opacity:0!important;pointer-events:none!important;transition:opacity .4s!important}';
     document.head.appendChild(s);
   }
+  function okBox(el, W, H){
+    if (!el || el === document.body || el === document.documentElement) return false;
+    if (el.tagName === 'VIDEO' || el.tagName === 'IFRAME' || el.tagName === 'CANVAS') return false;
+    var r = el.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8) return false;
+    if (r.top > H * 0.25 || r.height > H * 0.3) return false;
+    if (el.querySelector('video,iframe,canvas')) return false;
+    return true;
+  }
   function targets(){
     var W = innerWidth, H = innerHeight, out = [];
     if (!document.body || W < 200) return out;
+    // Lo que hay arriba a la izquierda (y a lo largo de la franja superior): se sube hasta el bloque más grande que siga siendo "barra"
+    var pts = [[0.03,0.06],[0.08,0.06],[0.15,0.06],[0.22,0.06],[0.3,0.06],[0.05,0.1],[0.12,0.1],[0.5,0.05],[0.9,0.06]];
+    for (var i = 0; i < pts.length; i++) {
+      var el = document.elementFromPoint(W * pts[i][0], H * pts[i][1]);
+      if (!okBox(el, W, H)) continue;
+      while (el.parentElement && okBox(el.parentElement, W, H)) el = el.parentElement;
+      var dup = false;
+      for (var j = 0; j < out.length; j++) if (out[j] === el || out[j].contains(el)) { dup = true; break; }
+      if (!dup) out.push(el);
+    }
     var all = document.body.getElementsByTagName('*');
-    for (var i = 0; i < all.length; i++) {
-      var el = all[i];
-      if (el.tagName === 'VIDEO' || el.tagName === 'IFRAME') continue;
-      var cs = getComputedStyle(el);
+    for (var k = 0; k < all.length; k++) {
+      var e = all[k], cs = getComputedStyle(e);
       if (cs.position !== 'absolute' && cs.position !== 'fixed') continue;
-      var r = el.getBoundingClientRect();
-      if (r.width < 16 || r.height < 16) continue;
-      if (r.top > H * 0.22 || r.left > W * 0.5 || r.height > H * 0.25 || r.width > W * 0.75) continue;
-      if (el.querySelector('video,iframe')) continue;
+      if (!okBox(e, W, H)) continue;
+      var r = e.getBoundingClientRect();
+      if (r.left > W * 0.5) continue;
       var inside = false;
-      for (var j = 0; j < out.length; j++) if (out[j].contains(el)) { inside = true; break; }
-      if (!inside) out.push(el);
+      for (var m = 0; m < out.length; m++) if (out[m].contains(e)) { inside = true; break; }
+      if (!inside) out.push(e);
     }
     return out;
   }
@@ -350,5 +366,7 @@ private const val HIDE_BAR_JS = """
   }
   ['keydown','mousemove','pointerdown','touchstart','focusin'].forEach(function(e){ addEventListener(e, show, true); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
+  // Por si el reproductor vuelve a pintar la barra: se repasa cada 3 s mientras esté escondida
+  setInterval(function(){ if (hidden.length) { var n = targets(); for (var i = 0; i < n.length; i++) if (hidden.indexOf(n[i]) < 0) { n[i].classList.add(CLS); hidden.push(n[i]); } } }, 3000);
 })();
 """
