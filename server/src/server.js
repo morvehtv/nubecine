@@ -66,7 +66,7 @@ const SEC_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' https: data:; media-src 'self' blob:; frame-src https:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' https: data:; media-src 'self' blob: https:; frame-src https:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 };
 function send(res, status, body, headers = {}) {
   const isJson = typeof body !== 'string' && !Buffer.isBuffer(body);
@@ -631,7 +631,7 @@ route('GET', '/api/play/:fileId', { auth: true }, async (req, res, p, user) => {
     return send(res, 200, {
       fileId: p.fileId, titleId: t.id, title: view(t).title, type: t.type, saga: !!t.saga,
       season: e?.season ?? null, episode: e?.episode ?? null, episodeName: e?.name ?? null,
-      players: ((e ? e.players : t.players) || []).map((x) => ({ ...x, url: require('./players').toEmbed(x.url) })), next, backdrop: view(t).backdrop, subs: [], audio: [], duration: 0,
+      players: ((e ? e.players : t.players) || []).map((x) => ({ ...x, url: require('./players').toEmbed(x.url) })), next, backdrop: view(t).backdrop, subs: [], audio: [], duration: 0, progress: (D.progress[user.id] || {})[p.fileId] || null,
     });
   }
   if (needsProbe(p.fileId) && (await ffprobeAvailable())) {

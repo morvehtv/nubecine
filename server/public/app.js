@@ -776,7 +776,10 @@ async function renderIframePlayer(fileId) {
     const host = p ? hostOf(p.url) : '';
     const open = true; // sin aislar: los servicios gratuitos (Byse, Lulustream…) no funcionan aislados
     const sandbox = open ? '' : ' sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"';
-    $('#ip-frame').innerHTML = p ? `<iframe src="${esc(p.url)}"${sandbox} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin" loading="eager"></iframe>`
+    // Enlace directo a un vídeo (mp4, m3u8…): se reproduce con el reproductor del navegador
+    const direct = p && /\.(mp4|m3u8|webm|mkv|mov)(\?|$)/i.test(p.url);
+    $('#ip-frame').innerHTML = p && direct ? `<video src="${esc(p.url)}" controls autoplay playsinline style="position:absolute;inset:0;width:100%;height:100%;background:#000"></video>`
+      : p ? `<iframe src="${esc(p.url)}"${sandbox} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="origin" loading="eager"></iframe>`
       : '<div class="empty">Este título aún no tiene reproductor.</div>';
     $$('.iplayer-servers .chip').forEach((b) => b.classList.toggle('on', +b.dataset.i === i));
     try { if (p) localStorage.setItem('playerHost', p.name); } catch {}

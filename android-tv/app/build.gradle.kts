@@ -61,4 +61,8 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     // Cuadrículas de carátulas (Categorías, Mi lista, Buscar)
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    // Reproductor propio (ExoPlayer / Media3) para enlaces directos de vídeo (mp4, m3u8…)
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
 }
