@@ -139,7 +139,7 @@ class MainActivity : Activity() {
             // Bloqueador de anuncios: lo que venga de servidores de publicidad no se carga
             // (también dentro de los reproductores de otros servicios)
             override fun shouldInterceptRequest(v: WebView, req: WebResourceRequest): WebResourceResponse? {
-                return if (AdBlock.isAd(req.url.host, home.host)) AdBlock.empty() else null
+                return if (AdBlock.isAd(req.url, home.host)) AdBlock.empty() else null
             }
 
             override fun onReceivedError(v: WebView, req: WebResourceRequest, err: WebResourceError) {

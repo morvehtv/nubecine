@@ -28,8 +28,16 @@ object AdBlock {
         "clickaine.com", "richpush.co", "pushame.com", "evadav.com", "galaksion.com", "zeropark.com",
         "ad.plus", "aclib.net", "acscdn.com", "bidgear.com", "adspyglass.com", "dtscout.com", "dtscdn.com",
         "s0.2mdn.net", "amazon-adsystem.com", "moatads.com", "scorecardresearch.com", "quantserve.com",
-        "yandex.ru/ads", "an.yandex.ru", "mc.yandex.ru", "adfox.ru", "bngpt.com", "whos.amung.us",
+        "an.yandex.ru", "mc.yandex.ru", "adfox.ru", "bngpt.com", "whos.amung.us",
+        // Vistos en los reproductores que usas (UnLimPlay, Byse, Lulustream)
+        "bashirian.biz", "21wiz.com", "servetraff.com", "adtrafficquality.google", "adsco.re",
+        "crittereasilyhangover.com", "llvpn.com", "displayvertising.com", "luugy.com", "region1.google-analytics.com",
     )
+    // Dominios de publicidad "desechables" (cambian cada pocos días): terminaciones típicas
+    private val adTlds = setOf("cfd", "qpon", "sbs", "bond", "autos", "beauty", "boats", "hair", "makeup", "quest")
+    // Direcciones típicas de anuncios de vídeo y ventanas emergentes
+    private val adPath = Regex("(/pop(under)?[\\w.-]*\\.js|/dnsads|/vast[/?._-]|/vmap[/?._-]|ovpaid|preroll|adsbygoogle|/ads?\\.js|/adserver|/afallback)", RegexOption.IGNORE_CASE)
+    private val media = Regex("\\.(m3u8|mp4|m4s|ts|mkv|webm|vtt|srt|key)(\\?|$)", RegexOption.IGNORE_CASE)
     @Volatile private var hosts: Set<String> = builtIn
     /** Modo VIP: con él activado se bloquea toda la publicidad (se guarda en el aparato) */
     @Volatile var vip = true
@@ -65,11 +73,21 @@ object AdBlock {
         return out
     }
 
-    /** ¿Es de publicidad? (el dominio o cualquiera de sus dominios padre está en la lista) */
-    fun isAd(host: String?, keepHost: String?): Boolean {
+    /** ¿Es de publicidad? (por el dominio, por un dominio desechable o por la dirección) */
+    fun isAd(url: android.net.Uri, keepHost: String?): Boolean {
         if (!vip) return false
-        var h = (host ?: return false).lowercase()
+        var h = (url.host ?: return false).lowercase()
         if (keepHost != null && (h == keepHost || h.endsWith(".$keepHost"))) return false
+        val full = url.toString()
+        if (media.containsMatchIn(url.path ?: "")) return false // nunca se toca el vídeo
+        val parts = h.split('.')
+        if (parts.size >= 2) {
+            if (parts.last() in adTlds) return true
+            // Nombre aleatorio largo con números (p. ej. fpgvjbo5k8c8rd.org): típico de publicidad
+            val name = parts[parts.size - 2]
+            if (name.length >= 12 && name.count { it.isDigit() } >= 3 && name.any { it.isLetter() }) return true
+        }
+        if (adPath.containsMatchIn(full)) return true
         val set = hosts
         while (true) {
             if (set.contains(h)) return true
