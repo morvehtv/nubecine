@@ -94,3 +94,40 @@ const val HIDE_BAR_JS = """
   setInterval(function(){ if (document.hidden || innerWidth < 300) return; var list = btns(); if (list.length >= 2) mark(list); }, 2000);
 })();
 """
+
+/**
+ * Mando a distancia dentro de los reproductores: Play/Pausa y avanzar/retroceder actúan directamente
+ * sobre el vídeo, esté en el iframe que esté. Si ningún iframe tiene vídeo (p. ej. aún no ha empezado),
+ * se avisa a la app para que "toque" el centro (el botón ▶ grande).
+ */
+const val CONTROL_JS = """
+(function(){
+  if (window.__nbCtl) return; window.__nbCtl = true;
+  function fwd(m){ var f = document.getElementsByTagName('iframe'); for (var i = 0; i < f.length; i++) { try { f[i].contentWindow.postMessage(m, '*'); } catch (e) {} } }
+  function video(){
+    var vs = document.getElementsByTagName('video'), best = null;
+    for (var i = 0; i < vs.length; i++) { var v = vs[i]; if (v.readyState > 0 || v.currentSrc) { if (!best || v.duration > best.duration) best = v; } }
+    return best;
+  }
+  function act(m){
+    var v = video();
+    if (!v) { fwd(m); return; }
+    try {
+      if (m === '__nb_toggle') { if (v.paused || v.ended) { var p = v.play(); if (p && p.catch) p.catch(function(){}); } else v.pause(); }
+      else if (m.indexOf('__nb_seek:') === 0) { var s = +m.slice(10); if (isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration - 1, v.currentTime + s)); }
+      window.top.postMessage('__nb_done', '*');
+    } catch (e) {}
+  }
+  window.addEventListener('message', function(e){
+    var m = e.data;
+    if (m === '__nb_done' && window.top === window) { window.__nbDone = true; return; }
+    if (typeof m === 'string' && m.indexOf('__nb_') === 0 && m !== '__nb_done') act(m);
+  });
+  if (window.top === window) {
+    window.__nbAct = function(m){
+      window.__nbDone = false; act(m);
+      if (m === '__nb_toggle') setTimeout(function(){ if (!window.__nbDone && window.NubePlayer) NubePlayer.tap(); }, 400);
+    };
+  }
+})();
+"""

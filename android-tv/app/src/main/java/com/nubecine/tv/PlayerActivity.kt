@@ -53,6 +53,7 @@ class PlayerActivity : Activity() {
     private var players: List<Pair<String, String>> = emptyList()
     private var pick = 0
     private var nextFile: String? = null
+    private var scripts = false
     private val fileId by lazy { intent.getStringExtra("fileId").orEmpty() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -164,8 +165,15 @@ class PlayerActivity : Activity() {
             userAgentString = "$userAgentString NubeCineApp/1.0" + (if (App.isTv(this@PlayerActivity)) " Android TV" else "")
         }
         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+        view.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface fun tap() = runOnUiThread { tapCenter() }
+        }, "NubePlayer")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try { WebViewCompat.addDocumentStartJavaScript(view, HIDE_BAR_JS, setOf("*")) } catch (_: Exception) {}
+            try {
+                WebViewCompat.addDocumentStartJavaScript(view, HIDE_BAR_JS, setOf("*"))
+                WebViewCompat.addDocumentStartJavaScript(view, CONTROL_JS, setOf("*"))
+                scripts = true
+            } catch (_: Exception) {}
         }
         val home = Uri.parse(Api.base).host
         view.webViewClient = object : WebViewClient() {
@@ -223,6 +231,13 @@ class PlayerActivity : Activity() {
         handler.postDelayed(hideBars, 5000)
     }
 
+    /** Play/Pausa o avanzar/retroceder en el vídeo del reproductor (si no se puede, se toca el centro) */
+    private fun control(cmd: String) {
+        val w = web
+        if (w == null || !scripts) { if (cmd == "__nb_toggle") tapCenter(); return }
+        w.evaluateJavascript("window.__nbAct ? (window.__nbAct('$cmd'), '1') : '0'") { r -> if (r != "\"1\"" && cmd == "__nb_toggle") tapCenter() }
+    }
+
     /** "Toque" en el centro: pulsa el ▶ de los reproductores de otros servicios */
     private fun tapCenter() {
         val target: View = customView ?: web ?: return
@@ -252,21 +267,39 @@ class PlayerActivity : Activity() {
             }
             return true
         }
+        // Botones de reproducción del mando: siempre van al vídeo
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (up) control("__nb_toggle"); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (up) control("__nb_seek:10"); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { if (up) control("__nb_seek:-10"); return true }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { if (up) playNext(); return true }
+        }
         if (barsOn) {
-            // Con la barra a la vista, el mando se mueve por sus botones
+            val inBars = topBar.hasFocus() || bottomBar.hasFocus()
+            if (!inBars) {
+                // Barra a la vista pero sin ningún botón marcado: OK es Play/Pausa y las flechas entran en la barra
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (up) { setBars(false); control("__nb_toggle") }; return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (up) showBars(true); return true
+                    }
+                }
+            }
+            // Con un botón de la barra marcado, el mando se mueve por ella
             handler.removeCallbacks(hideBars); handler.postDelayed(hideBars, 5000)
-            if (event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) { if (up) playNext(); return true }
             return super.dispatchKeyEvent(event)
         }
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                if (up) tapCenter(); return true
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (up) control("__nb_toggle"); return true
             }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { if (up) control("__nb_seek:10"); return true }
+            KeyEvent.KEYCODE_DPAD_LEFT -> { if (up) control("__nb_seek:-10"); return true }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
                 if (up) showBars(true); return true
             }
-            KeyEvent.KEYCODE_MEDIA_NEXT -> { if (up) playNext(); return true }
         }
         return super.dispatchKeyEvent(event)
     }
