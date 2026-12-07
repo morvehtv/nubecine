@@ -54,9 +54,6 @@ class PlayerActivity : Activity() {
     private var pick = 0
     private var nextFile: String? = null
     private var scripts = false
-            handler.postDelayed(this, 15000)
-        }
-    }
     private val fileId by lazy { intent.getStringExtra("fileId").orEmpty() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
