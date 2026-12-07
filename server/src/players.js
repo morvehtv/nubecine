@@ -15,7 +15,7 @@ const EMBED_RULES = [
   [/(^|\.)(filemoon|moonplayer|kerapoxy|bf0skv|smdfs40r)\./i, /^\/(?:d|download)\/([\w-]+)/, '/e/$1'],
   [/(^|\.)(dood|doods|dsvplay|d000d|ds2play|myvidplay|vide0)\./i, /^\/(?:d|f)\/([\w-]+)/, '/e/$1'],
   [/(^|\.)(streamtape|strtape|stape)\./i, /^\/v\/([\w-]+)/, '/e/$1'],
-  [/(^|\.)(lulustream|luluvdo|lulu)\./i, /^\/(?:d|v)\/([\w-]+)/, '/e/$1'],
+  [/(^|\.)(lulustream|luluvdo|lulu|lplaygo|luluvid)\./i, /^\/(?:d\/|v\/)?(?!e\/)([a-z0-9]{10,14})$/i, '/e/$1'],
   [/(^|\.)(streamwish|swish|wishembed|swdyu|strwish)\./i, /^\/(?:f|d)\/([\w-]+)/, '/e/$1'],
   [/(^|\.)(vidhide|vidhidepro|vidhidevip)\./i, /^\/(?:v|file|d)\/([\w-]+)/, '/embed/$1'],
   [/(^|\.)(voe|voe-unblock)\./i, /^\/(?!e\/)([\w-]{8,})$/, '/e/$1'],
