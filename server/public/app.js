@@ -719,7 +719,10 @@ document.addEventListener('click', (e) => {
 async function renderIframePlayer(fileId) {
   const info = await api('/api/play/' + fileId);
   const players = info.players || [];
-  let pick = 0; try { const last = localStorage.getItem('playerHost'); const i = players.findIndex((x) => x.name === last); if (i >= 0) pick = i; } catch {}
+  // Siempre se empieza por un servidor en castellano (por su nombre: «Castellano», «Español», «ES»…, nunca «Latino»)
+  const isCast = (x) => /castellano|espa[ñn]ol|españa|\bes\b|\bcast\b|\besp\b/i.test(x.name + ' ' + x.url) && !/latin|\blat\b|mx|sub/i.test(x.name);
+  let pick = Math.max(0, players.findIndex(isCast));
+  if (!players.some(isCast)) { try { const last = localStorage.getItem('playerHost'); const i = players.findIndex((x) => x.name === last); if (i >= 0) pick = i; } catch {} }
   const sub = info.saga ? `Película ${info.episode}` : info.type === 'series' ? `T${info.season} · E${info.episode}${info.episodeName ? ' — ' + info.episodeName : ''}` : '';
   app.innerHTML = `<div class="iplayer">
     <div class="iplayer-bar">
