@@ -28,12 +28,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import org.json.JSONObject
 
 /**
@@ -60,17 +54,6 @@ class PlayerActivity : Activity() {
     private var pick = 0
     private var nextFile: String? = null
     private var scripts = false
-    // Reproductor propio (ExoPlayer) para enlaces directos
-    private var exo: ExoPlayer? = null
-    private var pv: PlayerView? = null
-    private var resumeAt = 0L
-    private val saveProgress = object : Runnable {
-        override fun run() {
-            val p = exo ?: return
-            if (p.duration > 0 && p.currentPosition > 5000) {
-                val body = JSONObject().put("fileId", fileId).put("t", p.currentPosition / 1000.0).put("d", p.duration / 1000.0)
-                Api.run({ Api.postJson("/api/progress", body) }, {})
-            }
             handler.postDelayed(this, 15000)
         }
     }
@@ -153,10 +136,6 @@ class PlayerActivity : Activity() {
         servers.removeAllViews()
         if (players.size > 1) players.forEachIndexed { i, p ->
             servers.addView(Ui.button(this, p.first.ifBlank { "Servidor ${i + 1}" }) { load(i); showBars(false) }, Ui.llp(-2, -2, 0, 0, d(10)))
-        }
-        info.optJSONObject("progress")?.let { p ->
-            val t = p.optDouble("t"); val d = p.optDouble("d")
-            if (t > 30 && (d <= 0 || t / d < 0.93)) resumeAt = (t * 1000).toLong()
         }
         val next = info.optJSONObject("next")
         nextFile = next?.optString("fileId")?.takeIf { it.isNotBlank() }
@@ -246,48 +225,6 @@ class PlayerActivity : Activity() {
         for (k in 0 until servers.childCount) (servers.getChildAt(k) as? TextView)?.let { it.alpha = if (k == i) 1f else 0.6f }
     }
 
-    // ---------- Reproductor propio (ExoPlayer) ----------
-    private fun playDirect(url: String) {
-        web?.let { it.loadUrl("about:blank"); it.visibility = View.GONE }
-        val player = exo ?: ExoPlayer.Builder(this).setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build().also { p ->
-            exo = p
-            val v = PlayerView(this).apply {
-                this.player = p
-                useController = true
-                controllerShowTimeoutMs = 4000
-                setShowNextButton(false); setShowPreviousButton(false)
-                setBackgroundColor(Color.BLACK)
-                keepScreenOn = true
-            }
-            pv = v
-            root.addView(v, 0, FrameLayout.LayoutParams(-1, -1))
-            p.addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) {
-                    Toast.makeText(this@PlayerActivity, "Este servidor no funciona: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
-                    if (players.size > 1) { showBars(true) }
-                }
-                override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_ENDED && nextFile != null) playNext()
-                }
-            })
-        }
-        val item = MediaItem.Builder().setUri(url).apply {
-            if (url.lowercase().contains(".m3u8")) setMimeType(MimeTypes.APPLICATION_M3U8)
-        }.build()
-        player.setMediaItem(item, resumeAt)
-        resumeAt = 0
-        player.prepare()
-        player.playWhenReady = true
-        handler.removeCallbacks(saveProgress); handler.postDelayed(saveProgress, 15000)
-    }
-
-    private fun stopExo() {
-        handler.removeCallbacks(saveProgress)
-        exo?.release(); exo = null
-        pv?.let { root.removeView(it) }; pv = null
-        web?.visibility = View.VISIBLE
-    }
-
     /** Descarga una lista m3u8 en nombre del reproductor, apunta sus dominios y se la entrega tal cual */
     private fun playlist(req: WebResourceRequest): WebResourceResponse? = try {
         val url = req.url.toString()
@@ -307,18 +244,9 @@ class PlayerActivity : Activity() {
         }
     } catch (_: Exception) { null }
 
-    // Enlace directo a un archivo de vídeo (no la página de un reproductor como streamtape.com/e/…/peli.mp4)
-    private fun isDirect(u: String): Boolean {
-        val uri = Uri.parse(u); val path = uri.path ?: ""
-        if (Regex("^/(e|v|embed|d|f|watch|play)/", RegexOption.IGNORE_CASE).containsMatchIn(path)) return false
-        return Regex("\\.(m3u8|mp4|mkv|webm|mov)$", RegexOption.IGNORE_CASE).containsMatchIn(path)
-    }
-
     private fun load(i: Int) {
         val p = players.getOrNull(i) ?: return
         pick = i
-        if (isDirect(p.second)) { playDirect(p.second); markServer(i); return }
-        stopExo()
         if (web == null) createWeb()
         markServer(i)
         val src = p.second.replace("\"", "%22")
@@ -350,14 +278,6 @@ class PlayerActivity : Activity() {
 
     /** Play/Pausa o avanzar/retroceder en el vídeo del reproductor (si no se puede, se toca el centro) */
     private fun control(cmd: String) {
-        exo?.let { p ->
-            when {
-                cmd == "__nb_toggle" -> p.playWhenReady = !p.playWhenReady
-                cmd.startsWith("__nb_seek:-") -> p.seekBack()
-                cmd.startsWith("__nb_seek:") -> p.seekForward()
-            }
-            pv?.showController(); return
-        }
         val w = web
         if (w == null || !scripts) { if (cmd == "__nb_toggle") tapCenter(); return }
         w.evaluateJavascript("window.__nbAct ? (window.__nbAct('$cmd'), '1') : '0'") { r ->
@@ -369,11 +289,10 @@ class PlayerActivity : Activity() {
     /** Reproducción automática: al abrir un servidor, la app pulsa Play sola (Ajustes → Reproducción automática) */
     private val autoTries = listOf(3500L, 7000L, 11000L)
     private fun scheduleAutoPlay() {
-        if (!App.prefs(this).getBoolean("autoplay", true) || exo != null) return
+        if (!App.prefs(this).getBoolean("autoplay", true)) return
         autoTries.forEachIndexed { n, ms ->
             handler.postAtTime({
                 val w = web ?: return@postAtTime
-                if (exo != null) return@postAtTime
                 // El primer intento puede "tocar" el ▶ grande; los siguientes solo arrancan el vídeo si está parado
                 val st = players.getOrNull(pick)?.second?.contains("streamtube", true) == true
                 if (n == 0 && !st) control("__nb_play")
@@ -447,17 +366,6 @@ class PlayerActivity : Activity() {
             handler.removeCallbacks(hideBars); handler.postDelayed(hideBars, 5000)
             return super.dispatchKeyEvent(event)
         }
-        exo?.let { p ->
-            // Reproductor propio: OK = Play/Pausa, ←/→ = 10 s, ↑/↓ = barra
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_SELECT -> {
-                    if (up) { p.playWhenReady = !p.playWhenReady; pv?.showController() }; return true
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> { if (up) { p.seekForward(); pv?.showController() }; return true }
-                KeyEvent.KEYCODE_DPAD_LEFT -> { if (up) { p.seekBack(); pv?.showController() }; return true }
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { if (up) showBars(true); return true }
-            }
-        }
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_SELECT -> {
                 if (up) control("__nb_toggle"); return true
@@ -476,11 +384,10 @@ class PlayerActivity : Activity() {
         if (hasFocus) App.immersive(this)
     }
 
-    override fun onPause() { super.onPause(); web?.onPause(); exo?.pause(); saveProgress.run(); handler.removeCallbacks(saveProgress) }
-    override fun onResume() { super.onResume(); web?.onResume(); if (exo != null) { handler.removeCallbacks(saveProgress); handler.postDelayed(saveProgress, 15000) } }
+    override fun onPause() { super.onPause(); web?.onPause() }
+    override fun onResume() { super.onResume(); web?.onResume() }
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        exo?.release(); exo = null
         web?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
         super.onDestroy()
     }

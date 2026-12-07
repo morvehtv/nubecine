@@ -180,6 +180,33 @@ function install(ctx) {
     catalogChanged(old ? [] : [id]);
     send(res, 200, { ok: true, id });
   });
+  // Borrar TODOS los enlaces de reproductores (películas y episodios). Se guarda una copia por si acaso.
+  route('POST', '/api/admin/clear-players', { admin: true }, (req, res) => {
+    const backup = {}; let n = 0;
+    for (const t of Object.values(D.titles)) {
+      if (!t.manual) continue;
+      if (t.type === 'movie') { if ((t.players || []).length) { backup[t.id] = { players: t.players }; n += t.players.length; t.players = []; } }
+      else for (const s of Object.keys(t.seasons || {})) for (const e of t.seasons[s]) {
+        if ((e.players || []).length) { (backup[t.id] = backup[t.id] || { eps: {} }).eps = backup[t.id].eps || {}; backup[t.id].eps[e.fileId] = e.players; n += e.players.length; e.players = []; }
+      }
+    }
+    D.playersBackup = { at: new Date().toISOString(), data: backup };
+    db.save(); catalogChanged([]);
+    log('Enlaces de reproductores borrados:', n);
+    send(res, 200, { ok: true, removed: n });
+  });
+  // Deshacer el borrado anterior
+  route('POST', '/api/admin/restore-players', { admin: true }, (req, res) => {
+    const b = D.playersBackup && D.playersBackup.data; if (!b) return fail(res, 404, 'No hay copia');
+    let n = 0;
+    for (const [id, v] of Object.entries(b)) {
+      const t = D.titles[id]; if (!t) continue;
+      if (v.players) { t.players = v.players; n += v.players.length; }
+      if (v.eps) for (const s of Object.keys(t.seasons || {})) for (const e of t.seasons[s]) if (v.eps[e.fileId]) { e.players = v.eps[e.fileId]; n += e.players.length; }
+    }
+    db.save(); catalogChanged([]);
+    send(res, 200, { ok: true, restored: n });
+  });
   route('DELETE', '/api/admin/manual/:id', { admin: true }, (req, res, p) => {
     const t = D.titles[p.id];
     if (!t) return fail(res, 404, 'No encontrado');
