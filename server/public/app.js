@@ -830,6 +830,10 @@ async function renderIframePlayer(fileId) {
     toast(on ? '👑 Modo VIP: sin anuncios' : 'Modo VIP desactivado'); load(pick); // se recarga el reproductor
   };
   $('#ip-back').onclick = () => { if (EMBED) return location.replace('#/'); if (state.depth > 0) history.back(); else go('/t/' + info.titleId); };
+  // Si un reproductor intenta llevarte a otra web (redirección de publicidad), el navegador pregunta antes
+  // de salir y puedes quedarte. La navegación de la web va por #… y no salta este aviso.
+  const guard = (ev) => { ev.preventDefault(); ev.returnValue = ''; return ''; };
+  window.addEventListener('beforeunload', guard);
   // StreamTube avisa del minuto (mm:time) y del final (mm:ended): Seguir viendo y siguiente capítulo
   let lastSave = 0;
   const onMsg = (ev) => {
@@ -855,6 +859,7 @@ async function renderIframePlayer(fileId) {
   if (window.NubeTV) window.showPlayerBar(false);
   cleanup = () => {
     window.removeEventListener('message', onMsg);
+    window.removeEventListener('beforeunload', guard);
     clearTimeout(barT); window.showPlayerBar = null;
     try { window.NubeTV && window.NubeTV.iframeMode && window.NubeTV.iframeMode(false); } catch {}
     if (!location.hash.startsWith('#/ver/')) exitFull();
