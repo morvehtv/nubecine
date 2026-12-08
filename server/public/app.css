@@ -451,3 +451,17 @@ body.tv .row-nav { display: none !important; }
   .hero + .row { margin-top: -80px; }
   .hero-dots { bottom: 128px; }
 }
+
+/* Categorías: todas en una lista */
+.cat-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.cat-tile { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); }
+.cat-tile:hover { background: var(--bg-3); }
+.cat-pics { display: flex; flex: none; width: 96px; height: 72px; position: relative; }
+.cat-pics img { width: 48px; height: 72px; object-fit: cover; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,.5); margin-left: -24px; background: var(--bg-3); }
+.cat-pics img:first-child { margin-left: 0; }
+.cat-info { display: grid; gap: 4px; min-width: 0; }
+.cat-info b { font-size: 17px; }
+.cat-info span { font-size: 13px; color: var(--muted); }
+.cat-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 14px; margin-bottom: 4px; }
+.cat-chips::-webkit-scrollbar { display: none; }
+.cat-chips .chip { white-space: nowrap; }

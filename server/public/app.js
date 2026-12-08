@@ -226,7 +226,6 @@ function toggleCats(open) {
   if (open) { document.body.classList.remove('bar-hidden'); if (isTV) focusEl($('#cat-menu a.active') || $('#cat-menu a')); }
 }
 document.addEventListener('click', (e) => {
-  if (e.target.closest('#cat-btn')) { toggleCats(); return; }
   if (!e.target.closest('#cat-menu')) toggleCats(false);
 });
 // La cabecera se esconde al bajar y aparece al subir (o al llevar el foco a ella)
@@ -248,7 +247,7 @@ function markActive() {
   $$('#topbar nav a').forEach((x) => x.classList.toggle('active', x.dataset.nav === key));
   const sec = key.startsWith('s:') ? (state.sections || []).find((x) => 's:' + x.id === key) : null;
   const btn = $('#cat-btn');
-  if (btn) { btn.classList.toggle('active', !!sec); $('#cat-label').textContent = sec ? sec.name : 'Categorías'; }
+  if (btn) btn.classList.toggle('active', !!sec || seg === 'categorias');
   $$('#cat-menu a').forEach((x) => x.classList.toggle('active', !!sec && x.dataset.sec === sec.id));
 }
 async function loadCatalog() {
@@ -335,6 +334,7 @@ async function render(keepScroll = false) {
       case 'login': return renderAuth('login');
       case 'registro': return renderAuth('registro');
       case '': return await renderHome();
+      case 'categorias': return await renderCategories();
       case 's': return await renderGrid(decodeURIComponent(arg || ''));
       case 'peliculas': return await renderGrid('Peliculas');
       case 'series': return await renderGrid('Series');
@@ -486,6 +486,20 @@ async function renderHome() {
   autofocus('#hero-play');
 }
 
+// ---------------- Categorías: todas en una lista ----------------
+async function renderCategories() {
+  const c = await loadCatalog();
+  const recent = [...c.items].sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
+  app.innerHTML = `<div class="page"><h1>Categorías</h1>
+    <div class="cat-list">${c.sections.map((s) => {
+      const list = recent.filter((x) => x.section === s.id);
+      const pics = list.filter((x) => x.poster).slice(0, 3).map((x) => `<img src="${esc(tmdb(x.poster, 'poster'))}" alt="" loading="lazy">`).join('');
+      return `<a class="cat-tile focusable" href="${secHref(s)}"><div class="cat-pics">${pics}</div>
+        <div class="cat-info"><b>${esc(s.name)}</b><span>${list.length} título${list.length === 1 ? '' : 's'}</span></div></a>`;
+    }).join('') || '<div class="empty">Todavía no hay categorías con contenido.</div>'}</div></div>`;
+  autofocus('.cat-tile');
+}
+
 // ---------------- Rejillas ----------------
 async function renderGrid(kind) {
   const c = await loadCatalog();
@@ -499,7 +513,8 @@ async function renderGrid(kind) {
     list = [...list].sort(sort === 'az' ? (a, b) => a.title.localeCompare(b.title, 'es') : sort === 'year' ? (a, b) => (b.year || 0) - (a.year || 0) : (a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
     $('#grid').innerHTML = list.length ? list.map((x) => cardHTML(x)).join('') : `<div class="empty">${kind === 'mylist' ? 'Añade títulos a tu lista con el botón «Mi lista».' : 'No hay nada aquí todavía.'}</div>`;
   };
-  app.innerHTML = `<div class="page"><h1>${title}</h1>
+  const chips = kind === 'mylist' ? '' : `<nav class="cat-chips" aria-label="Categorías">${c.sections.map((s) => `<a class="chip focusable${s.id === kind ? ' on' : ''}" href="${secHref(s)}">${esc(s.name)}</a>`).join('')}</nav>`;
+  app.innerHTML = `<div class="page">${chips}<h1>${title}</h1>
     <div class="toolbar">
       ${[['recent', 'Recientes'], ['az', 'A–Z'], ['year', 'Año']].map(([k, l]) => `<button class="chip focusable${k === sort ? ' on' : ''}" data-sort="${k}">${l}</button>`).join('')}
       ${genres.length ? '<span style="width:12px"></span>' + genres.map((g) => `<button class="chip focusable" data-genre="${esc(g)}">${esc(g)}</button>`).join('') : ''}
