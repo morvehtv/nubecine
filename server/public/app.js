@@ -216,13 +216,14 @@ const secHref = (s) => '#/s/' + encodeURIComponent(s.id);
 function drawNav() {
   const menu = $('#cat-menu'); if (!menu) return;
   menu.innerHTML = (state.sections || []).map((s) => `<a href="${secHref(s)}" class="focusable" data-sec="${esc(s.id)}">${esc(s.name)}</a>`).join('');
-  $('#cat-btn').hidden = !(state.sections || []).length;
+  if ($('#cat-btn')) $('#cat-btn').hidden = !(state.sections || []).length;
   markActive();
 }
 function toggleCats(open) {
   const menu = $('#cat-menu'), btn = $('#cat-btn');
+  if (!menu) return;
   open = open ?? menu.hidden;
-  menu.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+  menu.hidden = !open; if (btn) btn.setAttribute('aria-expanded', String(open));
   if (open) { document.body.classList.remove('bar-hidden'); if (isTV) focusEl($('#cat-menu a.active') || $('#cat-menu a')); }
 }
 document.addEventListener('click', (e) => {

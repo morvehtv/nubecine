@@ -143,10 +143,8 @@ class MainActivity : Activity() {
     private fun buildNav() {
         if (nav != null) return
         navItems.clear()
-        val items = if (side) listOf("home" to ("" to "Inicio"), "movies" to ("" to "Películas"), "series" to ("" to "Series"),
-            "cats" to ("" to "Categorías"), "mylist" to ("" to "Mi lista"), "search" to ("⌕" to "Buscar"), "settings" to ("⚙" to ""))
-        else listOf("home" to ("⌂" to "Inicio"), "cats" to ("▦" to "Categorías"), "mylist" to ("♥" to "Mi lista"),
-            "search" to ("⌕" to "Buscar"), "settings" to ("⚙" to "Ajustes"))
+        val items = if (side) listOf("home" to ("" to "Inicio"), "movies" to ("" to "Películas"), "series" to ("" to "Series"), "settings" to ("⚙" to ""))
+        else listOf("home" to ("⌂" to "Inicio"), "settings" to ("⚙" to "Ajustes"))
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = if (side) Gravity.CENTER_VERTICAL else Gravity.CENTER
@@ -174,7 +172,7 @@ class MainActivity : Activity() {
             navItems += key to item
             bar.addView(item, if (side) Ui.llp(-2, -2, 0, 0, d(6)) else LinearLayout.LayoutParams(0, -1, 1f))
             // En la tele, Ajustes va a la derecha del todo
-            if (side && key == "mylist") bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            if (side && key == "series") bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         }
         nav = bar
         root.addView(bar, if (side) FrameLayout.LayoutParams(-1, -2, Gravity.TOP) else FrameLayout.LayoutParams(-1, d(64), Gravity.BOTTOM))
