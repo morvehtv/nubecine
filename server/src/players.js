@@ -4,7 +4,7 @@
 'use strict';
 const crypto = require('crypto');
 
-const SECTIONS = ['Películas', 'Series', 'Películas Netflix', 'Series Netflix', 'Películas Animación', 'Películas Antiguas', 'Series Infantiles', 'Series Anime', 'Documentales', 'Docuseries', 'Telenovelas', 'Programas de TV', 'Sagas'];
+const SECTIONS = ['Películas', 'Series', 'Películas Netflix', 'Series Netflix', 'Documentales Netflix', 'Anime Netflix', 'Películas Animación', 'Películas Antiguas', 'Series Infantiles', 'Series Anime', 'Documentales', 'Docuseries', 'Telenovelas', 'Programas de TV', 'Sagas'];
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 const fileIdOf = (tid, s, e) => 'p' + hash(s == null ? `${tid}:movie` : `${tid}:${s}:${e}`);
 
