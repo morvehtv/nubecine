@@ -465,3 +465,46 @@ body.tv .row-nav { display: none !important; }
 .cat-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 14px; margin-bottom: 4px; }
 .cat-chips::-webkit-scrollbar { display: none; }
 .cat-chips .chip { white-space: nowrap; }
+
+/* =====================================================================
+   ESTILO BIBLIOTECA (gris oscuro y verde): mosaicos de categorías numerados,
+   Continuar viendo y "Lo último en…" de cada categoría
+   ===================================================================== */
+:root { --bg: #141414; --bg-2: #1c1c1c; --bg-3: #262626; --line: #2e2e2e; --accent: #52b54b; --accent-ink: #fff; --card-w: clamp(96px, 7.6vw, 150px); }
+#topbar { background: #101010; }
+body.on-home:not(.scrolled) #topbar { background: #101010; }
+.lib { padding: 18px var(--pad) 4px; }
+.lib-title, .lib-row h2, .row h2 { font-size: 15px; font-weight: 700; color: #e6e6e6; letter-spacing: 0; }
+.lib-title { margin: 0 0 10px; }
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 14vw, 240px), 1fr)); gap: 10px; }
+.lib-tile { position: relative; aspect-ratio: 16/9; border-radius: 4px; overflow: hidden; background: #0d0d0d;
+  border: 2px solid #2f5f2a; box-shadow: 0 0 0 1px rgba(82,181,75,.25) inset; display: block; }
+.lib-tile:hover, .lib-tile.focused, .lib-tile:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(82,181,75,.45), 0 8px 24px rgba(0,0,0,.6); transform: scale(1.03); z-index: 2; }
+.lib-pics { position: absolute; inset: 0; display: flex; justify-content: flex-end; gap: 3px; padding: 8px 6px 8px 45%; }
+.lib-pics img { height: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 3px; box-shadow: 0 4px 10px rgba(0,0,0,.6); }
+.lib-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,8,8,.97) 0%, rgba(8,8,8,.85) 42%, rgba(8,8,8,.2) 75%, rgba(8,8,8,.1) 100%); }
+.lib-name { position: absolute; left: 10px; top: 10px; right: 45%; font-weight: 900; font-size: clamp(14px, 1.35vw, 22px); line-height: 1.05; text-transform: uppercase;
+  color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.8); letter-spacing: -.01em; }
+.lib-num { position: absolute; left: 0; bottom: 0; right: 0; padding: 4px 8px; font-size: 11px; font-weight: 700; color: #cfcfcf;
+  background: linear-gradient(0deg, rgba(0,0,0,.85), rgba(0,0,0,0)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-num b { color: #fff; background: rgba(82,181,75,.22); border: 1px solid rgba(82,181,75,.6); border-radius: 3px; padding: 0 5px; margin-right: 4px; font-size: 13px; }
+.lib-more { color: #cfcfcf; padding: 0 4px; border-radius: 4px; font-weight: 800; }
+.lib-more:hover { color: var(--accent); }
+.row { margin: 10px 0 14px; }
+.row h2 { margin-bottom: 8px; }
+.card .poster { border-radius: 3px; }
+.card .label { font-size: 11px; text-align: center; font-weight: 600; color: #e0e0e0; }
+.card .sublabel { font-size: 11px; text-align: center; color: #8a8a8a; }
+.card.wide { width: calc(var(--card-w) * 1.85); }
+.card:focus-visible .poster, .card.focused .poster { box-shadow: 0 0 0 3px var(--accent), 0 10px 26px rgba(0,0,0,.6); }
+.bar > i { background: var(--accent); }
+.see-all { color: var(--accent); }
+.btn.primary { background: var(--accent); color: #fff; }
+.meta .star { color: #f5c518; }
+#topbar nav a.active::after { background: var(--accent); }
+.account { background: var(--accent); color: #fff; }
+.chip.on { background: var(--accent); color: #fff; }
+@media (max-width: 699px) {
+  .lib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .lib-name { font-size: 14px; }
+}

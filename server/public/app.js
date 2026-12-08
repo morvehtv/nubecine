@@ -454,35 +454,24 @@ async function renderHome() {
     return autofocus('.btn');
   }
   const recent = [...c.items].sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
-  // Portada tipo plataforma: carrusel con las últimas novedades que tienen imagen
-  const pool = recent.filter((t) => t.backdrop || t.poster).slice(0, 6);
-  if (!pool.length) pool.push(recent[0]);
-  let cur = 0;
-  const heroBtns = (h) => { const cont = c.continue.find((x) => x.id === h.id);
-    return `<a class="btn primary focusable" id="hero-play" href="#/${cont ? 'ver/' + cont.fileId : 't/' + h.id}">${ICON.play}${cont ? 'Continuar' : (h.type === 'movie' ? 'Reproducir' : 'Ver serie')}</a>
-      <a class="btn glass focusable" href="#/t/${h.id}">Más información</a>`; };
-  const dots = pool.length > 1 ? `<div class="hero-dots">${pool.map((_, i) => `<button type="button" tabindex="-1" class="${i === 0 ? 'on' : ''}" data-hero="${i}" aria-label="Portada ${i + 1}"></button>`).join('')}</div>` : '';
-  const sec = (id) => c.sections.find((s) => s.id === id);
-  app.innerHTML = heroHTML(pool[0], heroBtns(pool[0]), dots) +
-    rowHTML('Seguir viendo', c.continue, (x) => cardHTML(x, { wide: true, play: true, progress: x, sub: x.saga ? `Película ${x.episode}` : x.type === 'series' ? `T${x.season} · E${x.episode}` : fmtTime(x.d - x.t) + ' restantes' })) +
-    rowHTML('Novedades', recent.slice(0, 20), (x) => cardHTML(x)) +
-    rowHTML('Mi lista', c.mylist, (x) => cardHTML(x), '#/mi-lista') +
-    c.sections.map((s) => { const list = recent.filter((x) => x.section === s.id); return rowHTML(s.name, list.slice(0, 20), (x) => cardHTML(x), list.length > 20 ? secHref(s) : secHref(s)); }).join('');
-  document.body.classList.add('on-home');
-  const show = (i) => {
-    if (!document.body.contains($('.hero'))) return;
-    if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.hero-content')) return; // no cambia si estás encima
-    cur = (i + pool.length) % pool.length;
-    const h = pool[cur]; const old = $('.hero');
-    const fresh = document.createElement('div'); fresh.innerHTML = heroHTML(h, heroBtns(h), dots);
-    const nu = fresh.firstElementChild; nu.classList.add('fade-in');
-    old.replaceWith(nu);
-    $$('.hero-dots button').forEach((b) => b.classList.toggle('on', +b.dataset.hero === cur));
-  };
-  if (pool.length > 1) {
-    const timer = setInterval(() => { if (!$('.hero')) return clearInterval(timer); if (!document.hidden) show(cur + 1); }, 9000);
-    app.addEventListener('click', (e) => { const b = e.target.closest('[data-hero]'); if (b) show(+b.dataset.hero); });
-  }
+  // Inicio estilo "biblioteca": primero todas las categorías en mosaicos numerados,
+  // luego Seguir viendo y lo último de cada categoría
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const tiles = c.sections.map((s, i) => {
+    const list = recent.filter((x) => x.section === s.id);
+    const pics = list.filter((x) => x.poster).slice(0, 5).map((x) => `<img src="${esc(tmdb(x.poster, 'poster'))}" alt="" loading="lazy">`).join('');
+    return `<a class="lib-tile focusable" href="${secHref(s)}"><div class="lib-pics">${pics}</div><div class="lib-shade"></div>
+      <div class="lib-name">${esc(s.name)}</div><div class="lib-num"><b>${pad2(i)}.</b> ${esc(s.name)}</div></a>`;
+  }).join('');
+  const more = (title, href) => `${esc(title)} <a class="lib-more focusable" href="${href}" aria-label="Ver todo ${esc(title)}">›</a>`;
+  const posterRow = (title, list, href) => list.length ? `<section class="row lib-row"><h2>${more(title, href)}</h2><div class="row-wrap"><div class="row-track">${list.map((x) => cardHTML(x, { sub: x.year || '' })).join('')}</div></div></section>` : '';
+  app.innerHTML = `<section class="lib"><h2 class="lib-title">Mis contenidos</h2><div class="lib-grid">${tiles}</div></section>` +
+    rowHTML('Continuar viendo', c.continue, (x) => cardHTML(x, { wide: true, play: true, progress: x, sub: x.saga ? `Película ${x.episode}` : x.type === 'series' ? `T${x.season} · E${x.episode}` : fmtTime(x.d - x.t) + ' restantes' })) +
+    (c.mylist.length ? posterRow('Mi lista', c.mylist.slice(0, 20), '#/mi-lista') : '') +
+    c.sections.map((s, i) => posterRow(`Lo último en ${pad2(i)}. ${s.name}`, recent.filter((x) => x.section === s.id).slice(0, 20), secHref(s))).join('');
+  autofocus('.lib-tile');
+}
+function _unusedHeroHome() {
   autofocus('#hero-play');
 }
 
