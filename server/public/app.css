@@ -391,3 +391,63 @@ body.app .card.focused, body.app .card:focus-visible { transform: scale(1.1); z-
 /* VIP de la web: aviso de protección en la barra del reproductor */
 .ip-shield { font-size: 13px; font-weight: 700; color: #cfe0ff; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
 .ip-shield .linkish { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 4px; }
+
+/* =====================================================================
+   WEB TIPO PLATAFORMA: portada a pantalla completa, cabecera transparente,
+   filas con flechas y carátulas con información al pasar el ratón
+   ===================================================================== */
+body.on-home.has-topbar { padding-top: 0; }
+body.on-home:not(.scrolled) #topbar { background: linear-gradient(180deg, rgba(10,12,16,.85) 0%, rgba(10,12,16,0) 100%); box-shadow: none; border-bottom-color: transparent; }
+#topbar { transition: transform .25s ease, background .3s ease, box-shadow .3s ease; }
+.brand { font-size: 20px; }
+.brand-mark { width: 26px; height: 26px; }
+#topbar nav a.active, #topbar nav .cat-btn.active { background: transparent; color: #fff; }
+#topbar nav a.active::after { content: ""; display: block; height: 2px; margin-top: 3px; border-radius: 2px; background: var(--accent); }
+
+.hero { min-height: min(88vh, 820px); padding: calc(var(--topbar-h, 64px) + 20px) var(--pad) 150px; margin-bottom: 0; }
+.hero.fade-in .hero-bg, .hero.fade-in .hero-content { animation: heroIn .7s ease both; }
+@keyframes heroIn { from { opacity: 0; } to { opacity: 1; } }
+.hero-bg { background-position: center 20%; transform: scale(1.02); }
+.hero-bg::after {
+  background: linear-gradient(to top, var(--bg) 0%, rgba(10,12,16,.55) 28%, rgba(10,12,16,0) 55%),
+              linear-gradient(to right, rgba(10,12,16,.92) 0%, rgba(10,12,16,.55) 38%, rgba(10,12,16,0) 70%); }
+.hero-content { max-width: 620px; }
+.hero h1 { font-size: clamp(34px, 5.6vw, 72px); font-weight: 900; text-shadow: 0 6px 30px rgba(0,0,0,.5); }
+.hero p { font-size: clamp(15px, 1.25vw, 18px); color: #dfe3ea; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+.hero .btn { padding: 13px 26px; font-size: 16px; border-radius: 6px; }
+.hero .btn.primary { background: #fff; color: #000; }
+.hero .btn.primary:hover, .hero .btn.primary.focused { background: var(--accent); color: var(--accent-ink); filter: none; }
+.btn.glass { background: rgba(120,128,145,.42); color: #fff; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.btn.glass:hover { background: rgba(120,128,145,.6); }
+.hero-dots { position: absolute; right: var(--pad); bottom: 160px; display: flex; gap: 6px; z-index: 2; }
+.hero-dots button { width: 22px; height: 4px; border-radius: 2px; border: 0; background: rgba(255,255,255,.35); cursor: pointer; padding: 0; }
+.hero-dots button.on { background: #fff; width: 34px; }
+
+/* Las primeras filas suben sobre la portada */
+.hero + .row { margin-top: -120px; }
+.row { position: relative; z-index: 2; margin: 6px 0 22px; }
+.row h2 { font-size: clamp(17px, 1.4vw, 22px); font-weight: 800; }
+.row-wrap { position: relative; }
+.row-nav { position: absolute; top: 6px; bottom: 14px; width: calc(var(--pad) - 4px); min-width: 36px; z-index: 3; border: 0; cursor: pointer;
+  display: none; align-items: center; justify-content: center; color: #fff; background: rgba(10,12,16,.55); opacity: 0; transition: opacity .2s; }
+.row-nav svg { width: 30px; height: 30px; }
+.row-nav.prev { left: 0; border-radius: 0 8px 8px 0; }
+.row-nav.next { right: 0; border-radius: 8px 0 0 8px; }
+@media (hover: hover) and (min-width: 700px) { .row-nav { display: flex; } .row-wrap:hover .row-nav { opacity: 1; } }
+body.tv .row-nav { display: none !important; }
+
+/* Carátulas: al pasar el ratón, sube y enseña título y datos encima */
+.card .poster::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.85) 0%, rgba(0,0,0,0) 55%); opacity: 0; transition: opacity .2s; pointer-events: none; }
+@media (hover: hover) {
+  .card:hover { transform: scale(1.08); }
+  .card:hover .poster { box-shadow: 0 14px 34px rgba(0,0,0,.6); }
+  .card:hover .poster::after { opacity: 1; }
+}
+.card.focused .poster::after, .card:focus-visible .poster::after { opacity: 1; }
+.card .label { color: #d6dae3; }
+.card.wide .label { font-size: 14px; }
+@media (max-width: 699px) {
+  .hero { min-height: 74vh; padding-bottom: 120px; }
+  .hero + .row { margin-top: -80px; }
+  .hero-dots { bottom: 128px; }
+}

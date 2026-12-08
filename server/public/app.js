@@ -235,6 +235,7 @@ document.addEventListener('click', (e) => {
   window.addEventListener('scroll', () => {
     const y = window.scrollY;
     if (!$('#cat-menu').hidden) { lastY = y; return; }
+    document.body.classList.toggle('scrolled', y > 40);
     if (y > lastY + 6 && y > 120) document.body.classList.add('bar-hidden');
     else if (y < lastY - 6 || y < 60) document.body.classList.remove('bar-hidden');
     lastY = y;
@@ -305,7 +306,7 @@ window.addEventListener('hashchange', () => { state.depth++; render(); });
 
 async function render(keepScroll = false) {
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
-  toggleCats(false); document.body.classList.remove('bar-hidden');
+  toggleCats(false); document.body.classList.remove('bar-hidden', 'on-home');
   state.playerKeys = null;
   const path = location.hash.replace(/^#/, '') || '/';
   const [, seg, arg] = path.split('/');
@@ -417,10 +418,11 @@ function renderAuth(mode) {
 }
 
 // ---------------- Inicio ----------------
-function heroHTML(t, buttons) {
+function heroHTML(t, buttons, dots = '') {
   const bg = t.backdrop ? tmdb(t.backdrop, 'backdrop') : tmdb(t.poster, 'backdrop');
   return `<section class="hero">
     <div class="hero-bg" style="${bg ? `background-image:url('${esc(bg)}')` : 'background:linear-gradient(120deg,#2a2112,#0d1220)'}"></div>
+    ${dots}
     <div class="hero-content">
       <h1>${esc(t.title)}</h1>
       <div class="meta">${t.year ? `<span>${t.year}</span>` : ''}${t.rating ? `<span class="star">★ ${t.rating}</span>` : ''}
@@ -434,8 +436,15 @@ function heroHTML(t, buttons) {
 function rowHTML(title, items, mapper, more) {
   if (!items.length) return '';
   const link = more ? `<a class="see-all focusable" href="${more}">Ver todo ›</a>` : '';
-  return `<section class="row"><h2>${esc(title)}${link}</h2><div class="row-track">${items.map(mapper).join('')}</div></section>`;
+  const arrow = (d) => `<button type="button" class="row-nav ${d}" tabindex="-1" aria-label="${d === 'prev' ? 'Anteriores' : 'Siguientes'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d === 'prev' ? 'm15 6-6 6 6 6' : 'm9 6 6 6-6 6'}"/></svg></button>`;
+  return `<section class="row"><h2>${esc(title)}${link}</h2><div class="row-wrap">${arrow('prev')}<div class="row-track">${items.map(mapper).join('')}</div>${arrow('next')}</div></section>`;
 }
+// Flechas de las filas (ratón): desplazan casi una pantalla
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('.row-nav'); if (!b) return;
+  const tr = b.parentElement.querySelector('.row-track');
+  tr.scrollBy({ left: (b.classList.contains('prev') ? -1 : 1) * tr.clientWidth * 0.85, behavior: 'smooth' });
+});
 
 async function renderHome() {
   const c = await loadCatalog();
@@ -445,16 +454,35 @@ async function renderHome() {
     return autofocus('.btn');
   }
   const recent = [...c.items].sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
-  const pool = recent.slice(0, 12).filter((t) => t.backdrop || t.poster);
-  const hero = pool[Math.floor(Math.random() * pool.length)] || recent[0];
-  const cont = c.continue.find((x) => x.id === hero.id);
-  app.innerHTML = heroHTML(hero, `
-      <a class="btn primary focusable" id="hero-play" href="#/${cont ? 'ver/' + cont.fileId : 't/' + hero.id}">${ICON.play}${cont ? 'Continuar' : (hero.type === 'movie' ? 'Reproducir' : 'Ver serie')}</a>
-      <a class="btn focusable" href="#/t/${hero.id}">Más información</a>`) +
+  // Portada tipo plataforma: carrusel con las últimas novedades que tienen imagen
+  const pool = recent.filter((t) => t.backdrop || t.poster).slice(0, 6);
+  if (!pool.length) pool.push(recent[0]);
+  let cur = 0;
+  const heroBtns = (h) => { const cont = c.continue.find((x) => x.id === h.id);
+    return `<a class="btn primary focusable" id="hero-play" href="#/${cont ? 'ver/' + cont.fileId : 't/' + h.id}">${ICON.play}${cont ? 'Continuar' : (h.type === 'movie' ? 'Reproducir' : 'Ver serie')}</a>
+      <a class="btn glass focusable" href="#/t/${h.id}">Más información</a>`; };
+  const dots = pool.length > 1 ? `<div class="hero-dots">${pool.map((_, i) => `<button type="button" tabindex="-1" class="${i === 0 ? 'on' : ''}" data-hero="${i}" aria-label="Portada ${i + 1}"></button>`).join('')}</div>` : '';
+  const sec = (id) => c.sections.find((s) => s.id === id);
+  app.innerHTML = heroHTML(pool[0], heroBtns(pool[0]), dots) +
     rowHTML('Seguir viendo', c.continue, (x) => cardHTML(x, { wide: true, play: true, progress: x, sub: x.saga ? `Película ${x.episode}` : x.type === 'series' ? `T${x.season} · E${x.episode}` : fmtTime(x.d - x.t) + ' restantes' })) +
-    rowHTML('Mi lista', c.mylist, (x) => cardHTML(x)) +
-    // 6 novedades de cada categoría (lo último añadido), con enlace a la categoría completa
-    c.sections.map((s) => rowHTML(`Novedades en ${s.name}`, recent.filter((x) => x.section === s.id).slice(0, 6), (x) => cardHTML(x), secHref(s))).join('');
+    rowHTML('Novedades', recent.slice(0, 20), (x) => cardHTML(x)) +
+    rowHTML('Mi lista', c.mylist, (x) => cardHTML(x), '#/mi-lista') +
+    c.sections.map((s) => { const list = recent.filter((x) => x.section === s.id); return rowHTML(s.name, list.slice(0, 20), (x) => cardHTML(x), list.length > 20 ? secHref(s) : secHref(s)); }).join('');
+  document.body.classList.add('on-home');
+  const show = (i) => {
+    if (!document.body.contains($('.hero'))) return;
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.hero-content')) return; // no cambia si estás encima
+    cur = (i + pool.length) % pool.length;
+    const h = pool[cur]; const old = $('.hero');
+    const fresh = document.createElement('div'); fresh.innerHTML = heroHTML(h, heroBtns(h), dots);
+    const nu = fresh.firstElementChild; nu.classList.add('fade-in');
+    old.replaceWith(nu);
+    $$('.hero-dots button').forEach((b) => b.classList.toggle('on', +b.dataset.hero === cur));
+  };
+  if (pool.length > 1) {
+    const timer = setInterval(() => { if (!$('.hero')) return clearInterval(timer); if (!document.hidden) show(cur + 1); }, 9000);
+    app.addEventListener('click', (e) => { const b = e.target.closest('[data-hero]'); if (b) show(+b.dataset.hero); });
+  }
   autofocus('#hero-play');
 }
 
