@@ -762,6 +762,7 @@ async function renderIframePlayer(fileId) {
       <button class="btn small focusable" id="ip-back">← Volver</button>
       <div class="iplayer-title"><b>${esc(info.title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>
       ${window.NubeTV && window.NubeTV.isVip ? `<button class="btn small ghost focusable" id="ip-vip">${window.NubeTV.isVip() ? '👑 VIP' : 'VIP: no'}</button>` : ''}
+      <span class="ip-shield" id="ip-shield" hidden></span>
       ${info.next ? `<a class="btn small focusable" href="#/ver/${esc(info.next.fileId)}" id="ip-next">Siguiente ›</a>` : ''}
     </div>
     <div class="iplayer-frame" id="ip-frame"></div>
@@ -775,8 +776,20 @@ async function renderIframePlayer(fileId) {
     pick = i;
     const p = players[i];
     const host = p ? hostOf(p.url) : '';
-    const open = true; // sin aislar: los servicios gratuitos (Byse, Lulustream…) no funcionan aislados
+    // VIP automático en la web: el reproductor va "aislado" (puede reproducir, pero no abrir ventanas
+    // emergentes ni llevarte a otra página). Los servicios que no lo aceptan van sin aislar.
+    const NOSANDBOX = /(^|\.)(byse[\w-]*|bysekoze|lulustream|lplaygo|luluvdo|lulu[\w-]*)\./i;
+    let forcedOpen = false; try { forcedOpen = localStorage.getItem('nbOpen:' + host) === '1'; } catch {}
+    const open = !!window.NubeTV || NOSANDBOX.test(host) || forcedOpen; // en la app ya bloquea la propia app
     const sandbox = open ? '' : ' sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"';
+    const shield = $('#ip-shield');
+    if (shield) {
+      shield.hidden = !!window.NubeTV || !p;
+      shield.innerHTML = open ? `<span title="Este servidor no admite la protección">⚠ Sin protección</span>${forcedOpen ? ' <button type="button" class="linkish" id="ip-reprotect">Proteger</button>' : ''}`
+        : `<span title="Ventanas emergentes y redirecciones bloqueadas">🛡 Sin anuncios</span> <button type="button" class="linkish" id="ip-unprotect">¿No carga?</button>`;
+      const un = $('#ip-unprotect'); if (un) un.onclick = () => { try { localStorage.setItem('nbOpen:' + host, '1'); } catch {} toast('Cargando este servidor sin protección'); load(pick); };
+      const re = $('#ip-reprotect'); if (re) re.onclick = () => { try { localStorage.removeItem('nbOpen:' + host); } catch {} load(pick); };
+    }
     // Enlace directo a un vídeo (mp4, m3u8…): se reproduce con el reproductor del navegador
     const direct = p && (() => { try { const u = new URL(p.url); return !/^\/(e|v|embed|d|f|watch|play)\//i.test(u.pathname) && /\.(mp4|m3u8|webm|mkv|mov)$/i.test(u.pathname); } catch { return false; } })();
     $('#ip-frame').innerHTML = p && direct ? `<video src="${esc(p.url)}" controls autoplay playsinline style="position:absolute;inset:0;width:100%;height:100%;background:#000"></video>`

@@ -387,3 +387,7 @@ body.app .card.focused, body.app .card:focus-visible { transform: scale(1.1); z-
 .ep-n { width: 48px; flex: none; font-weight: 800; color: var(--muted); padding-top: 4px; font-size: 13px; }
 .ep-name { font-weight: 700; font-size: 14px; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ep-row textarea { min-height: 44px; font-size: 13px; }
+
+/* VIP de la web: aviso de protección en la barra del reproductor */
+.ip-shield { font-size: 13px; font-weight: 700; color: #cfe0ff; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
+.ip-shield .linkish { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 4px; }
