@@ -22,12 +22,12 @@ import java.util.concurrent.Executors
 
 /** Colores y piezas del diseño de la app (estilo TV, acento azul) */
 object Ui {
-    const val BG = 0xFF050608.toInt()
-    const val BG2 = 0xFF0E1117.toInt()
-    const val BG3 = 0xFF171B24.toInt()
+    const val BG = 0xFF141414.toInt()
+    const val BG2 = 0xFF1C1C1C.toInt()
+    const val BG3 = 0xFF262626.toInt()
     const val TEXT = 0xFFF2F4F8.toInt()
-    const val MUTED = 0xFF9AA2B1.toInt()
-    const val ACCENT = 0xFF2F80FF.toInt()
+    const val MUTED = 0xFF9A9A9A.toInt()
+    const val ACCENT = 0xFF52B54B.toInt()
 
     fun dp(c: Context, v: Number): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics).toInt()
 
