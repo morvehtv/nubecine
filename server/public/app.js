@@ -811,7 +811,7 @@ async function renderIframePlayer(fileId) {
     // emergentes ni llevarte a otra página). Los servicios que no lo aceptan van sin aislar.
     const NOSANDBOX = /(^|\.)(byse[\w-]*|bysekoze|lulustream|lplaygo|luluvdo|lulu[\w-]*)\./i;
     let forcedOpen = false; try { forcedOpen = localStorage.getItem('nbOpen:' + host) === '1'; } catch {}
-    const open = !!window.NubeTV || NOSANDBOX.test(host) || forcedOpen; // en la app ya bloquea la propia app
+    const open = true; // sin aislar: muchos servidores no reproducen aislados («Sandboxed embed is not allowed»)
     const sandbox = open ? '' : ' sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"';
     // Enlace directo a un vídeo (mp4, m3u8…): se reproduce con el reproductor del navegador
     const direct = p && (() => { try { const u = new URL(p.url); return !/^\/(e|v|embed|d|f|watch|play)\//i.test(u.pathname) && /\.(mp4|m3u8|webm|mkv|mov)$/i.test(u.pathname); } catch { return false; } })();
