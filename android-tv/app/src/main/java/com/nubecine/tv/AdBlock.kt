@@ -83,6 +83,8 @@ object AdBlock {
         if (!vip) return false
         val host = (url.host ?: return false).lowercase()
         if (keepHost != null && (host == keepHost || host.endsWith(".$keepHost"))) return false
+        // Nuestros dominios (NubeCine y el reproductor PlayerStream de morvehtv.com): nunca se bloquean
+        if (host == "morvehtv.com" || host.endsWith(".morvehtv.com")) return false
         // 1) Servidores de publicidad conocidos (lista + los nuestros): siempre fuera, también sus vídeos de anuncio
         if (listed(host)) return true
         val full = url.toString()
