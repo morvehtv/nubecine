@@ -44,6 +44,15 @@ function toEmbed(href) {
       return out.href;
     }
   }
+  // Bunny Stream (vídeos propios): página /play/… o enlace /embed/… → su reproductor, carga rápida y arranque solo
+  if (/(^|\.)(mediadelivery\.net)$/i.test(u.hostname)) {
+    const m = u.pathname.match(/^\/(?:embed|play)\/(\d+)\/([0-9a-f-]{36})/i);
+    if (m) {
+      const out = new URL(`https://iframe.mediadelivery.net/embed/${m[1]}/${m[2]}`);
+      out.searchParams.set('autoplay', 'true'); out.searchParams.set('preload', 'true'); out.searchParams.set('responsive', 'true');
+      return out.href;
+    }
+  }
   // UnLimPlay: empezar siempre en castellano (su reproductor lo admite con ?ulp_lang=español)
   if (/(^|\.)unlimplay\./i.test(u.hostname)) u.searchParams.set('ulp_lang', 'español');
   // StreamTube (API oficial por id de TMDB): castellano, arranque automático, sin ficha y con nuestro color
