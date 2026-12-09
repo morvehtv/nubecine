@@ -46,7 +46,9 @@ const D = db.data;
 // Web privada: solo estos usuarios pueden entrar (se cambia en Admin → Ajustes o con ALLOWED_USERS en .env)
 if (process.env.ALLOWED_USERS !== undefined) D.settings.allowedUsers = process.env.ALLOWED_USERS.split(/[,\s]+/).filter(Boolean);
 else if (!Array.isArray(D.settings.allowedUsers)) D.settings.allowedUsers = ['Jairobiix', 'luci88ct'];
-const userAllowed = (name) => { const l = D.settings.allowedUsers || []; return !l.length || l.some((x) => x.toLowerCase() === String(name || '').toLowerCase()); };
+// Web pública (vídeos propios): cualquiera puede registrarse y entrar desde cualquier país
+if (D.settings.publicMigrated !== 2) { D.settings.publicAccess = true; D.settings.requireInvite = false; D.settings.requireApproval = false; D.settings.publicMigrated = 2; }
+const userAllowed = (name) => { if (D.settings.publicAccess) return true; const l = D.settings.allowedUsers || []; return !l.length || l.some((x) => x.toLowerCase() === String(name || '').toLowerCase()); };
 if (D.settings.requireApproval !== true) for (const u of D.users || []) if (u.approved === false) u.approved = true;
 // Administrador fijo: si ADMIN_USER está definido, solo ese usuario es administrador
 const ADMIN_USER = String(process.env.ADMIN_USER || cfg.adminUser || '').trim().toLowerCase();
@@ -940,10 +942,11 @@ route('DELETE', '/api/admin/users/:id', { admin: true }, (req, res, p, me) => {
 route('GET', '/api/admin/settings', { admin: true }, (req, res) => {
   const myIp = clientIp(req);
   const myIpStatus = isPrivate(myIp) ? 'red local' : !geo.info.loaded ? 'sin comprobar' : geo.allowed(myIp) ? 'España' : 'fuera de España';
-  send(res, 200, { security: { countries: GEO_COUNTRIES, geo: geo.info, ...guard.stats, bannedNow: guard.bans.size, myIp, myIpStatus }, adminFixed: !!ADMIN_USER, inviteCode: D.settings.inviteCode, requireInvite: !!D.settings.requireInvite, requireApproval: D.settings.requireApproval === true, allowedUsers: D.settings.allowedUsers || [], allowedFromEnv: process.env.ALLOWED_USERS !== undefined, pending: D.users.filter((u) => u.approved === false).length, siteName: D.settings.siteName || cfg.siteName, storage: cfg.storage, remote: cfg.remote, libraryPath: cfg.libraryPath, sections: D.sections || [], moviesPath: cfg.moviesPath, seriesPath: cfg.seriesPath, tmdb: !!cfg.tmdbApiKey, lastScan: D.lastScan });
+  send(res, 200, { security: { countries: GEO_COUNTRIES, geo: geo.info, ...guard.stats, bannedNow: guard.bans.size, myIp, myIpStatus }, adminFixed: !!ADMIN_USER, inviteCode: D.settings.inviteCode, requireInvite: !!D.settings.requireInvite, requireApproval: D.settings.requireApproval === true, publicAccess: !!D.settings.publicAccess, allowedUsers: D.settings.allowedUsers || [], allowedFromEnv: process.env.ALLOWED_USERS !== undefined, pending: D.users.filter((u) => u.approved === false).length, siteName: D.settings.siteName || cfg.siteName, storage: cfg.storage, remote: cfg.remote, libraryPath: cfg.libraryPath, sections: D.sections || [], moviesPath: cfg.moviesPath, seriesPath: cfg.seriesPath, tmdb: !!cfg.tmdbApiKey, lastScan: D.lastScan });
 });
 route('PUT', '/api/admin/settings', { admin: true }, async (req, res) => {
-  const { inviteCode, siteName, requireInvite, requireApproval, allowedUsers } = await readBody(req);
+  const { inviteCode, siteName, requireInvite, requireApproval, allowedUsers, publicAccess } = await readBody(req);
+  if (publicAccess !== undefined) D.settings.publicAccess = !!publicAccess;
   if (allowedUsers !== undefined) {
     const list = (Array.isArray(allowedUsers) ? allowedUsers : String(allowedUsers).split(/[,\s]+/)).map((x) => String(x).trim()).filter(Boolean).slice(0, 100);
     if (ADMIN_USER && list.length && !list.some((x) => x.toLowerCase() === ADMIN_USER)) list.unshift(D.users.find((u) => u.username.toLowerCase() === ADMIN_USER)?.username || ADMIN_USER);
@@ -1016,7 +1019,7 @@ function security(req, res, url) {
   // Solo desde los países permitidos (España). Las IPs de la red local siempre pueden entrar.
   // Por el túnel de Cloudflare se usa el país que da Cloudflare (y se bloquea la red Tor, "T1").
   const cc = cfCountry(req);
-  const geoBlocked = GEO_COUNTRIES.length && !isPrivate(ip) && (cc ? !GEO_COUNTRIES.includes(cc) : (geo.info.loaded && !geo.allowed(ip)));
+  const geoBlocked = !D.settings.publicAccess && GEO_COUNTRIES.length && !isPrivate(ip) && (cc ? !GEO_COUNTRIES.includes(cc) : (geo.info.loaded && !geo.allowed(ip)));
   if (geoBlocked) {
     guard.stats.geoBlocked++;
     const name = D.settings.siteName || cfg.siteName;

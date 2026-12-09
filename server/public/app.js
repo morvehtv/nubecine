@@ -1486,12 +1486,13 @@ async function renderAdmin(tabArg) {
 
   if (tab === 'usuarios') {
     const [users, settings, accesses] = await Promise.all([api('/api/admin/users'), api('/api/admin/settings'), api('/api/admin/access-log')]);
+    const privPanel = () => `<div class="panel"><h3>${(settings.allowedUsers || []).length ? 'Web privada' : 'Invitar a alguien'}</h3><p>${(settings.allowedUsers || []).length ? `Solo pueden entrar: <b>${settings.allowedUsers.map(esc).join(', ')}</b>. Nadie más puede crear cuenta ni ver el contenido. Se cambia en Ajustes.` : settings.requireInvite ? `Comparte el enlace de la web y este código para que se registren: <span class="code">${esc(settings.inviteCode)}</span> (puedes cambiarlo en Ajustes).` : 'El registro está abierto: cualquiera con el enlace de la web puede crear una cuenta. Puedes exigir un código en Ajustes.'}</p></div>`;
     const pending = users.filter((u) => !u.approved);
     body.innerHTML = `${pending.length ? `<div class="panel" style="border-color:var(--accent)"><h3>Pendientes de aprobación (${pending.length})</h3><p>Estas personas se han registrado y no pueden ver nada hasta que las aceptes.</p>
       ${pending.map((u) => `<div class="row-item"><b>${esc(u.username)}</b> <span class="muted">· ${new Date(u.createdAt).toLocaleString('es-ES')}</span>
         <span style="float:right"><button class="btn small primary focusable" data-approve="${u.id}">Aprobar</button>
         <button class="btn small danger focusable" data-del="${u.id}" data-name="${esc(u.username)}">Rechazar</button></span></div>`).join('')}</div>` : ''}
-      <div class="panel"><h3>${(settings.allowedUsers || []).length ? 'Web privada' : 'Invitar a alguien'}</h3><p>${(settings.allowedUsers || []).length ? `Solo pueden entrar: <b>${settings.allowedUsers.map(esc).join(', ')}</b>. Nadie más puede crear cuenta ni ver el contenido. Se cambia en Ajustes.` : settings.requireInvite ? `Comparte el enlace de la web y este código para que se registren: <span class="code">${esc(settings.inviteCode)}</span> (puedes cambiarlo en Ajustes).` : 'El registro está abierto: cualquiera con el enlace de la web puede crear una cuenta. Puedes exigir un código en Ajustes.'}</p></div>
+      ${settings.publicAccess ? '<div class="panel"><h3>Web pública</h3><p>Cualquiera puede crear una cuenta y entrar desde cualquier país. Se cambia en Ajustes.</p></div>' : privPanel()}
       <div class="panel"><h3>Usuarios (${users.length - pending.length})</h3><div style="overflow-x:auto"><table class="table"><thead><tr><th>Usuario</th><th>Rol</th><th>Último acceso</th><th>Disp.</th><th></th></tr></thead><tbody>
       ${users.filter((u) => u.approved).map((u) => `<tr><td><b>${esc(u.username)}</b>${u.id === state.me.id ? ' (tú)' : ''}${u.twoFactor ? ' 🔒' : ''}</td><td>${u.admin ? 'Admin' : 'Usuario'}</td>
         <td>${u.lastLogin ? new Date(u.lastLogin.at).toLocaleString('es-ES') + `<br><span class="muted">${esc(u.lastLogin.ip)}</span>` : '—'}</td><td>${u.devices}</td>
@@ -1527,6 +1528,7 @@ async function renderAdmin(tabArg) {
         <div class="field"><label>Nombre de la web</label><input class="input focusable" name="siteName" value="${esc(s.siteName)}"></div>
         <div class="field"><label>Usuarios con acceso (web privada)</label><input class="input focusable" name="allowedUsers" value="${esc((s.allowedUsers || []).join(', '))}" ${s.allowedFromEnv ? 'disabled' : ''} placeholder="Vacío = cualquiera con cuenta">
           <small style="color:var(--muted)">Solo estos usuarios pueden entrar y ver el contenido, separados por comas. Nadie más puede crear cuenta.${s.allowedFromEnv ? ' (Fijado en el archivo .env del servidor)' : ''}</small></div>
+        <label style="display:flex;gap:8px;align-items:center;margin:4px 0 8px"><input type="checkbox" class="focusable" name="publicAccess" ${s.publicAccess ? 'checked' : ''}> Web pública: cualquiera puede registrarse y entrar desde cualquier país</label>
         <label style="display:flex;gap:8px;align-items:center;margin:4px 0 8px"><input type="checkbox" class="focusable" name="requireApproval" ${s.requireApproval ? 'checked' : ''}> Aprobar a mano las cuentas nuevas</label>
         <label style="display:flex;gap:8px;align-items:center;margin:4px 0 12px"><input type="checkbox" class="focusable" name="requireInvite" ${s.requireInvite ? 'checked' : ''}> Pedir código de invitación para registrarse</label>
         <div class="field"><label>Código de invitación</label><input class="input focusable" name="inviteCode" value="${esc(s.inviteCode)}"></div>
@@ -1543,7 +1545,7 @@ async function renderAdmin(tabArg) {
         Carátulas automáticas (TMDB): ${s.tmdb ? 'activadas' : 'desactivadas'}<br><br>Estos valores se cambian en <span class="code">config.json</span> del servidor.</p></div>`}`;
     $('#sf').onsubmit = async (e) => {
       e.preventDefault();
-      const body = Object.fromEntries(new FormData(e.target)); body.requireInvite = !!body.requireInvite; body.requireApproval = !!body.requireApproval;
+      const body = Object.fromEntries(new FormData(e.target)); body.requireInvite = !!body.requireInvite; body.requireApproval = !!body.requireApproval; body.publicAccess = !!body.publicAccess;
       try { await api('/api/admin/settings', { method: 'PUT', body }); toast('Ajustes guardados'); loadConfig(); }
       catch (err) { toast(err.message); }
     };
