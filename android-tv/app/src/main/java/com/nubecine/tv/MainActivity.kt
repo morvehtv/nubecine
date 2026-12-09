@@ -603,10 +603,22 @@ class MainActivity : Activity() {
         if (nav != null && System.currentTimeMillis() - Catalog.loadedAt > 30_000) {
             Api.run({ Catalog.load() }, { if (current in listOf("home", "movies", "series", "mylist")) show(current) })
         }
+        // Tiempo real: en cuanto la web tiene contenido nuevo o cambiado, la app lo muestra
+        Live.start { v, added -> liveRefresh(v, added) }
+    }
+
+    private fun liveRefresh(version: Int, added: List<String>) {
+        Live.catalogVersion = version
+        if (nav == null) return
+        Api.run({ Catalog.load() }, {
+            if (current in listOf("home", "movies", "series", "mylist")) show(current)
+            if (added.isNotEmpty()) android.widget.Toast.makeText(this, "Nuevo: " + added.joinToString(", "), android.widget.Toast.LENGTH_LONG).show()
+        })
     }
 
     override fun onPause() {
         super.onPause()
+        Live.stop()
         handler.removeCallbacks(periodicUpdate)
         CookieManager.getInstance().flush()
     }
