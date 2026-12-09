@@ -1268,6 +1268,8 @@ async function renderAdminPlayers(body, params) {
 // Texto de enlaces: «Nombre | https://…» o solo el enlace. En series: «1x01 https://…» (varias líneas = varios servidores)
 const playerLine = (txt) => { const cut = txt.search(/<iframe|https?:\/\//i); const head = cut > 0 ? txt.slice(0, cut) : ''; const i = head.lastIndexOf('|'); return i >= 0 ? { name: head.slice(0, i).trim(), url: txt.slice(i + 1).trim() } : { name: '', url: txt.trim() }; };
 const playerText = (p) => (p.name ? `${p.name} | ${p.url}` : p.url);
+const SERIES_SECTIONS = ['Series', 'Series Infantiles', 'Series Anime', 'Docuseries', 'Telenovelas', 'Programas de TV'];
+const isSeriesSection = (x) => SERIES_SECTIONS.includes(x) || /^series\b|docuserie|telenovela|programa/i.test(x);
 function titleEditor(t) {
   const edit = !!t; t = t || { type: 'movie', meta: {} };
   const m = t.meta || {};
@@ -1277,7 +1279,7 @@ function titleEditor(t) {
   const secs = state.fixedSections.length ? state.fixedSections : ['Películas', 'Series'];
   const d = dialog(`<h3>${edit ? 'Editar «' + esc(t.title) + '»' : 'Añadir película o serie'}</h3><form id="tf">
     <div class="tabs" style="margin-bottom:12px"><label class="chip"><input type="radio" name="type" value="movie" ${t.type !== 'series' ? 'checked' : ''}> Película</label><label class="chip"><input type="radio" name="type" value="series" ${t.type === 'series' ? 'checked' : ''}> Serie</label></div>
-    <div class="field"><label>Sección</label><select class="input focusable" name="section">${[...new Set([...secs, t.section].filter(Boolean))].map((x) => `<option ${x === t.section ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    <div class="field"><label>Sección</label><select class="input focusable" name="section"></select></div>
     ${state.hasTmdb ? `<div class="field"><label>Buscar en TMDB</label><div style="display:flex;gap:8px"><input class="input focusable" id="tq" placeholder="Nombre de la película o serie" value="${esc(edit ? '' : '')}"><button type="button" class="btn focusable" id="tbtn">Buscar</button></div><div id="tres" class="tmdb-results"></div></div>` : '<p class="muted">Sin clave de TMDB: rellena los datos a mano.</p>'}
     <div class="field"><label>Título</label><input class="input focusable" name="title" required value="${esc(t.title || '')}"></div>
     <div class="two"><div class="field"><label>Año</label><input class="input focusable" name="year" type="number" value="${esc(t.year || '')}"></div>
@@ -1305,9 +1307,14 @@ function titleEditor(t) {
   const showType = () => {
     const series = typeOf() === 'series';
     d.querySelector('#f-movie').hidden = series; d.querySelector('#f-series').hidden = !series;
-    if (!edit && !f.section.dataset.touched) f.section.value = series ? 'Series' : 'Películas';
+    // Solo las secciones que encajan con el tipo (películas o formato serie)
+    const prev = f.section.value || t.section;
+    const list = secs.filter((x) => isSeriesSection(x) === series);
+    if (edit && t.section && (t.type === 'series') === series && !list.includes(t.section)) list.push(t.section);
+    f.section.innerHTML = list.map((x) => `<option>${esc(x)}</option>`).join('');
+    f.section.value = list.includes(prev) ? prev : (series ? 'Series' : 'Películas');
+    if (!f.section.value && list.length) f.section.value = list[0];
   };
-  f.section.addEventListener('change', () => { f.section.dataset.touched = '1'; });
   f.querySelectorAll('[name=type]').forEach((r) => r.addEventListener('change', showType));
   showType();
 
