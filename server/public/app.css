@@ -254,7 +254,8 @@ body.tv * { cursor: none; }
   #topbar nav a, #topbar nav .cat-btn { padding: 7px 8px; font-size: 14px; }
   .hero { min-height: 58vh; padding-bottom: 24px; }
   .two { grid-template-columns: 1fr; }
-  .episode { grid-template-columns: 36px 1fr; }
+  .episode, .episode.has-still { grid-template-columns: 36px 1fr; }
+  .episode .still { display: none; }
   .episode .go { display: none; }
 }
 
@@ -384,8 +385,15 @@ body.app .card.focused, body.app .card:focus-visible { transform: scale(1.1); z-
 /* Admin: capítulos de una serie, uno por fila */
 .ep-list { max-height: 380px; overflow-y: auto; margin-top: 8px; border-top: 1px solid var(--line); }
 .ep-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.ep-n { width: 48px; flex: none; font-weight: 800; color: var(--muted); padding-top: 4px; font-size: 13px; }
-.ep-name { font-weight: 700; font-size: 14px; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-n { width: 112px; flex: none; font-weight: 800; color: var(--muted); padding-top: 4px; font-size: 13px; }
+.ep-still { display: block; width: 112px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; margin-top: 6px; background: var(--bg-3, #262626); }
+.ep-name { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+.ep-name-in { flex: 1; min-width: 0; padding: 6px 10px; font-weight: 700; font-size: 14px; }
+.ep-name .small { white-space: nowrap; font-size: 12px; }
+/* Ficha: capítulos con imagen y sinopsis */
+.episode.has-still { grid-template-columns: 54px 168px 1fr auto; }
+.episode .still { width: 168px; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; background: var(--line); }
+.episode .ov { color: var(--muted); font-size: 13px; margin-top: 6px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ep-row textarea { min-height: 44px; font-size: 13px; }
 
 /* VIP de la web: aviso de protección en la barra del reproductor */

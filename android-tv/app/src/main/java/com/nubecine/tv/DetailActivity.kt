@@ -145,9 +145,29 @@ class DetailActivity : Activity() {
                 setOnClickListener { play(fid) }
             }
             row.addView(Ui.text(this, "${e.optInt("episode")}", 22f, Ui.MUTED, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(d(48), -2))
+            // Imagen del capítulo (TMDB)
+            val still = e.optString("still").takeIf { it.startsWith("http") }
+            if (still != null) {
+                val iv = android.widget.ImageView(this).apply {
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    background = Ui.rect(0x22FFFFFF, d(6).toFloat()); clipToOutline = true
+                }
+                Img.load(iv, still, d(160))
+                row.addView(iv, LinearLayout.LayoutParams(d(160), d(90)).apply { leftMargin = d(8) })
+            }
             val name = e.optString("name").takeIf { it.isNotBlank() && it != "null" } ?: if (saga) "Película ${e.optInt("episode")}" else "Episodio ${e.optInt("episode")}"
-            row.addView(Ui.text(this, name, 17f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
-                LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = d(12) })
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(Ui.text(this, name, 17f, Color.WHITE, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            val info = listOfNotNull(
+                if (saga) null else "T${e.optInt("season")} · E${e.optInt("episode")}",
+                e.optInt("runtime").takeIf { it > 0 }?.let { "$it min" },
+                e.optString("airDate").takeIf { it.length >= 10 }?.let { it.substring(8, 10).trimStart('0') + "/" + it.substring(5, 7) + "/" + it.substring(0, 4) },
+            ).joinToString(" · ")
+            if (info.isNotBlank()) col.addView(Ui.text(this, info, 13f, Ui.MUTED), Ui.llp(-1, -2, 0, d(2)))
+            e.optString("overview").takeIf { it.isNotBlank() && it != "null" }?.let {
+                col.addView(Ui.text(this, it, 13f, 0xFFB8BFCA.toInt()).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }, Ui.llp(-1, -2, 0, d(4)))
+            }
+            row.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = d(14) })
             if (p != null && p.optDouble("t") > 0) row.addView(Ui.text(this, "visto", 13f, Ui.ACCENT, true), Ui.llp(-2, -2, d(12)))
             row.addView(Ui.text(this, "▶", 18f, Color.WHITE), Ui.llp(-2, -2, d(16)))
             episodes.addView(row, Ui.llp(-1, -2, 0, 0, 0, d(8)))

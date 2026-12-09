@@ -131,11 +131,46 @@ function install(ctx) {
     const u = new URL('https://api.themoviedb.org/3' + pathname);
     u.searchParams.set('api_key', cfg.tmdbApiKey); u.searchParams.set('language', 'es-ES');
     for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-    const r = await fetch(u);
+    const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
     if (!r.ok) throw new Error('TMDB respondió ' + r.status);
     return r.json();
   }
   const img = (p, w) => (p ? `https://image.tmdb.org/t/p/${w}${p}` : '');
+  const today = () => new Date().toISOString().slice(0, 10);
+  // Temporadas de una serie: «episodes» son los capítulos ya emitidos (los anunciados sin fecha o futuros no cuentan);
+  // «total», los que tiene la temporada en TMDB. Sin «Especiales» (temporada 0).
+  function tvSeasons(x) {
+    const last = x.last_episode_to_air || null;
+    return (x.seasons || []).filter((t) => t.season_number > 0).map((t) => {
+      let aired = t.episode_count || 0;
+      if (last) {
+        if (t.season_number > last.season_number) aired = 0;
+        else if (t.season_number === last.season_number) aired = Math.min(aired, last.episode_number);
+      } else if (!t.air_date || t.air_date > today()) aired = 0;
+      return { season: t.season_number, name: t.name || null, episodes: aired, total: t.episode_count || 0, year: parseInt((t.air_date || '').slice(0, 4), 10) || null };
+    }).filter((t) => t.total > 0);
+  }
+  const epInfo = (e) => ({
+    episode: e.episode_number, name: e.name || '', overview: e.overview || '', still: img(e.still_path, 'w300'),
+    airDate: e.air_date || null, runtime: e.runtime || null, aired: !!e.air_date && e.air_date <= today(),
+  });
+  // Rellena los datos de cada capítulo (nombre, sinopsis, imagen, fecha y duración) desde TMDB
+  async function fillEpisodes(t) {
+    if (!t.tmdbId || t.type !== 'series' || t.saga) return;
+    const id = String(t.tmdbId).replace(/\D/g, ''); if (!id) return;
+    await Promise.all(Object.keys(t.seasons).map(async (sn) => {
+      let list;
+      try { list = (await tmdb(`/tv/${id}/season/${sn}`)).episodes || []; } catch { return; }
+      const by = new Map(list.map((e) => [e.episode_number, epInfo(e)]));
+      for (const ep of t.seasons[sn]) {
+        const x = by.get(ep.episode); if (!x) { if (ep.still === undefined) ep.still = null; continue; }
+        if (!ep.nameLocked && x.name && !/^(Episodio|Episode|Capítulo) \d+$/i.test(x.name)) ep.name = x.name.slice(0, 150);
+        ep.overview = x.overview ? x.overview.slice(0, 1500) : ep.overview || null;
+        ep.still = x.still || ep.still || null;
+        ep.airDate = x.airDate || null; ep.runtime = x.runtime || null;
+      }
+    }));
+  }
   route('GET', '/api/admin/tmdb/search', { admin: true }, async (req, res) => {
     const q = new URL(req.url, 'http://x').searchParams;
     const type = q.get('type') === 'tv' ? 'tv' : 'movie';
@@ -155,14 +190,15 @@ function install(ctx) {
         tmdbId: x.id, title: x.title || x.name, year: parseInt((x.release_date || x.first_air_date || '').slice(0, 4), 10) || null,
         overview: x.overview || '', posterUrl: img(x.poster_path, 'w500'), backdropUrl: img(x.backdrop_path, 'w1280'),
         genres: (x.genres || []).map((g) => g.name), rating: x.vote_average ? Math.round(x.vote_average * 10) / 10 : null,
-        seasons: type === 'tv' ? (x.seasons || []).filter((s) => s.season_number > 0).map((s) => ({ season: s.season_number, episodes: s.episode_count })) : undefined,
+        seasons: type === 'tv' ? tvSeasons(x) : undefined,
+        status: x.status || undefined,
       });
     } catch (e) { fail(res, 502, e.message); }
   });
   route('GET', '/api/admin/tmdb/tv/:id/season/:n', { admin: true }, async (req, res, p) => {
     try {
       const x = await tmdb(`/tv/${encodeURIComponent(p.id)}/season/${encodeURIComponent(p.n)}`);
-      send(res, 200, (x.episodes || []).map((e) => ({ episode: e.episode_number, name: e.name || '' })));
+      send(res, 200, (x.episodes || []).map(epInfo));
     } catch (e) { fail(res, 502, e.message); }
   });
 
@@ -201,10 +237,18 @@ function install(ctx) {
         const s = parseInt(e.season, 10), n = parseInt(e.episode, 10);
         const players = cleanPlayers(e.players);
         if (!(s >= 0) || !(n >= 1) || !players.length) continue;
-        (t.seasons[s] = t.seasons[s] || []).push({ season: s, episode: n, name: String(e.name || '').slice(0, 150) || null, fileId: fileIdOf(id, s, n), subs: [], players });
+        const prev = old && old.seasons && (old.seasons[s] || []).find((x) => x.episode === n);
+        const name = String(e.name || '').trim().slice(0, 150) || null;
+        (t.seasons[s] = t.seasons[s] || []).push({
+          season: s, episode: n, name, fileId: fileIdOf(id, s, n), subs: [], players,
+          // Si el nombre se escribió a mano (distinto al de TMDB que tenía), se respeta
+          nameLocked: !!(e.nameLocked || (prev && prev.nameLocked)) || undefined,
+          overview: prev ? prev.overview : null, still: prev ? prev.still : null, airDate: prev ? prev.airDate : null, runtime: prev ? prev.runtime : null,
+        });
       }
       for (const s of Object.keys(t.seasons)) t.seasons[s].sort((a, b2) => a.episode - b2.episode);
       if (!Object.keys(t.seasons).length) return fail(res, 400, 'Añade al menos un episodio con su enlace de reproductor.');
+      await fillEpisodes(t);
     }
     D.titles[id] = t;
     rebuild(); db.save();
@@ -246,6 +290,18 @@ function install(ctx) {
     rebuild(); db.save(); catalogChanged([]);
     send(res, 200, { ok: true });
   });
+
+  // Series que ya estaban guardadas sin los datos de sus capítulos: se completan solas al arrancar
+  setTimeout(async () => {
+    if (!cfg.tmdbApiKey) return;
+    let n = 0;
+    for (const t of Object.values(D.titles)) {
+      if (!t.manual || t.type !== 'series' || !t.tmdbId || t.saga) continue;
+      if (Object.values(t.seasons || {}).flat().every((e) => e.still !== undefined)) continue;
+      try { await fillEpisodes(t); n++; } catch {}
+    }
+    if (n) { rebuild(); db.save(); catalogChanged([]); log('Datos de capítulos completados desde TMDB en', n, 'series'); }
+  }, 20000);
 
   return { rebuild, purgeCloud, sections: SECTIONS };
 }
