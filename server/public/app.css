@@ -386,6 +386,8 @@ body.app .card.focused, body.app .card:focus-visible { transform: scale(1.1); z-
 .ep-list { max-height: 380px; overflow-y: auto; margin-top: 8px; border-top: 1px solid var(--line); }
 .ep-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .ep-n { width: 112px; flex: none; font-weight: 800; color: var(--muted); padding-top: 4px; font-size: 13px; }
+.ep-num { display: flex; align-items: center; gap: 3px; }
+.ep-num .input { width: 50px; padding: 5px 4px; text-align: center; font-weight: 800; font-size: 13px; }
 .ep-still { display: block; width: 112px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; margin-top: 6px; background: var(--bg-3, #262626); }
 .ep-name { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
 .ep-name-in { flex: 1; min-width: 0; padding: 6px 10px; font-weight: 700; font-size: 14px; }

@@ -1337,7 +1337,7 @@ function titleEditor(t) {
   const drawEps = () => {
     const list = eps[curSeason] || {};
     const nums = Object.keys(list).map(Number).sort((a, b) => a - b);
-    d.querySelector('#ep-list').innerHTML = nums.length ? nums.map((n) => `<div class="ep-row"><div class="ep-n">${curSeason}x${pad(n)}${list[n].still ? `<img class="ep-still" src="${esc(list[n].still)}" alt="" loading="lazy">` : ''}</div><div style="flex:1;min-width:0">
+    d.querySelector('#ep-list').innerHTML = nums.length ? nums.map((n) => `<div class="ep-row"><div class="ep-n"><div class="ep-num" title="Temporada x capítulo (se puede cambiar)"><input class="input focusable" type="number" min="0" max="99" data-mvs="${n}" value="${curSeason}" aria-label="Temporada">x<input class="input focusable" type="number" min="1" max="999" data-mve="${n}" value="${n}" aria-label="Capítulo"></div>${list[n].still ? `<img class="ep-still" src="${esc(list[n].still)}" alt="" loading="lazy">` : ''}</div><div style="flex:1;min-width:0">
       <div class="ep-name"><input class="input focusable ep-name-in" data-name="${n}" value="${esc(list[n].name || '')}" placeholder="Capítulo ${n}">${list[n].air ? `<span class="muted small">${list[n].air > new Date().toISOString().slice(0, 10) ? 'Se estrena el ' : ''}${esc(fmtDate(list[n].air))}</span>` : ''}</div>
       <textarea class="input focusable" rows="2" data-ep="${n}" placeholder="&lt;iframe src=&quot;https://…&quot;&gt;&lt;/iframe&gt;">${esc(list[n].text || '')}</textarea></div></div>`).join('')
       : '<p class="muted">Busca la serie en TMDB o pulsa «+ Capítulo».</p>';
@@ -1363,6 +1363,24 @@ function titleEditor(t) {
     drawSeasons(); drawEps(); loadNames(curSeason);
   };
   d.querySelector('#ep-seasons').addEventListener('click', (e) => { const b = e.target.closest('[data-season]'); if (!b) return; curSeason = +b.dataset.season; drawSeasons(); drawEps(); loadNames(curSeason); });
+  // Cambiar temporada o número de un capítulo: se mueve con su nombre y sus enlaces (si el sitio está ocupado, se intercambian)
+  d.querySelector('#ep-list').addEventListener('change', (e) => {
+    const inp = e.target.closest('[data-mvs],[data-mve]'); if (!inp) return;
+    const from = +(inp.dataset.mvs || inp.dataset.mve);
+    const row = inp.closest('.ep-row');
+    const toS = parseInt(row.querySelector('[data-mvs]').value, 10), toE = parseInt(row.querySelector('[data-mve]').value, 10);
+    if (!(toS >= 0) || !(toE >= 1)) { drawEps(); return; }
+    if (toS === curSeason && toE === from) return;
+    const src = eps[curSeason][from];
+    const dst = (eps[toS] = eps[toS] || {});
+    const other = dst[toE];
+    delete eps[curSeason][from];
+    dst[toE] = src;
+    if (other) eps[curSeason][from] = other; // intercambio
+    if (!Object.keys(eps[curSeason]).length) delete eps[curSeason];
+    curSeason = toS; drawSeasons(); drawEps();
+    toast(other ? `Intercambiados: ahora es ${toS}x${pad(toE)}` : `Movido a ${toS}x${pad(toE)}`);
+  });
   d.querySelector('#ep-list').addEventListener('input', (e) => {
     const ta = e.target.closest('[data-ep]'); if (ta) eps[curSeason][+ta.dataset.ep].text = ta.value;
     const nm = e.target.closest('[data-name]'); if (nm) { const x = eps[curSeason][+nm.dataset.name]; x.name = nm.value; x.locked = true; }
