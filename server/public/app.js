@@ -792,9 +792,8 @@ async function renderIframePlayer(fileId) {
   const sub = info.saga ? `Película ${info.episode}` : info.type === 'series' ? `T${info.season} · E${info.episode}${info.episodeName ? ' — ' + info.episodeName : ''}` : '';
   app.innerHTML = `<div class="iplayer${window.NubeTV ? ' in-app' : ''}">
     <div class="iplayer-bar">
-      <button class="btn small focusable" id="ip-back">← Volver</button>
+      ${window.NubeTV ? '' : '<button class="btn small focusable" id="ip-back">← Volver</button>'}
       <div class="iplayer-title"><b>${esc(info.title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>
-      ${window.NubeTV && window.NubeTV.isVip ? `<button class="btn small ghost focusable" id="ip-vip">${window.NubeTV.isVip() ? '👑 VIP' : 'VIP: no'}</button>` : ''}
       ${info.next ? `<a class="btn small focusable" href="#/ver/${esc(info.next.fileId)}" id="ip-next">Siguiente ›</a>` : ''}
     </div>
     <div class="iplayer-frame" id="ip-frame"></div>
@@ -830,7 +829,7 @@ async function renderIframePlayer(fileId) {
     e.currentTarget.textContent = on ? '👑 VIP' : 'VIP: no';
     toast(on ? '👑 Modo VIP: sin anuncios' : 'Modo VIP desactivado'); load(pick); // se recarga el reproductor
   };
-  $('#ip-back').onclick = () => { if (EMBED) return location.replace('#/'); if (state.depth > 0) history.back(); else go('/t/' + info.titleId); };
+  if ($('#ip-back')) $('#ip-back').onclick = () => { if (EMBED) return location.replace('#/'); if (state.depth > 0) history.back(); else go('/t/' + info.titleId); };
   // Si un reproductor intenta llevarte a otra web (redirección de publicidad), el navegador pregunta antes
   // de salir y puedes quedarte. La navegación de la web va por #… y no salta este aviso.
   const guard = (ev) => { ev.preventDefault(); ev.returnValue = ''; return ''; };
@@ -854,7 +853,7 @@ async function renderIframePlayer(fileId) {
   window.showPlayerBar = (focus) => {
     const p = $('.iplayer'); if (!p) return;
     p.classList.remove('bar-off'); clearTimeout(barT);
-    if (focus && isTV) focusEl($('#ip-back'));
+    if (focus && isTV) focusEl($('#ip-back') || $('.iplayer-bar .focusable'));
     barT = setTimeout(() => { p.classList.add('bar-off'); if (isTV) { const f = $('#ip-frame iframe'); if (f) f.focus(); } }, 5000);
   };
   if (window.NubeTV) window.showPlayerBar(false);
