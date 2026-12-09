@@ -12,17 +12,23 @@ const fileIdOf = (tid, s, e) => 'p' + hash(s == null ? `${tid}:movie` : `${tid}:
 // iframe: se cambia por su enlace de reproductor (/e/ o /embed/).
 const EMBED_RULES = [
   [/(^|\.)(byse[\w-]*|bysekoze)\./i, /^\/(?:d|f|v|download)\/([\w-]+)/, '/e/$1'],
+  [/(^|\.)(byse[\w-]*|bysekoze)\./i, /^\/(?!e\/)([a-z0-9]{10,16})\/?$/i, '/e/$1'],
   [/(^|\.)(filemoon|moonplayer|kerapoxy|bf0skv|smdfs40r)\./i, /^\/(?:d|download)\/([\w-]+)/, '/e/$1'],
   [/(^|\.)(dood|doods|dsvplay|d000d|ds2play|myvidplay|vide0)\./i, /^\/(?:d|f)\/([\w-]+)/, '/e/$1'],
-  [/(^|\.)(streamtape|strtape|stape)\./i, /^\/v\/([\w-]+)/, '/e/$1'],
-  [/(^|\.)(lulustream|luluvdo|lulu|lplaygo|luluvid)\./i, /^\/(?:d\/|v\/)?(?!e\/)([a-z0-9]{10,14})$/i, '/e/$1'],
+  // Streamtape y espejos: /v/ID/nombre.mp4 → /e/ID
+  [/(^|\.)(streamtape|strtape|stape|streamta|tapecontent|tapeadsenjoyer|watchadsontape|tapeblocker|tapewithadblock|antiadtape|streamadblocker|shavetape)\./i, /^\/v\/([\w-]+)(?:\/.*)?$/, '/e/$1'],
+  // LuluStream y espejos: /ID, /d/ID, /v/ID, /f/ID → /e/ID
+  [/(^|\.)(lulustream|luluvdo|luluvdoo|lulu|lplaygo|luluvid|lulustream\d*)\./i, /^\/(?:d\/|v\/|f\/|download\/)?(?!e\/)([a-z0-9]{10,14})(?:\.html)?\/?$/i, '/e/$1'],
+  // PowVideo y StreamPlay (tipo XFileSharing): /ID o /ID.html o /iframe-ID-WxH.html → /embed-ID.html
+  [/(^|\.)(powvideo|povvideo|powv1deo|powvldeo|powvdeo)\./i, /^\/(?:iframe-)?(?!embed-)([a-z0-9]{12})(?:-\d+x\d+)?(?:\.html)?\/?$/i, '/embed-$1.html'],
+  [/(^|\.)(streamplay|steamplay|streamp1ay|stre4mplay|streampiay)\./i, /^\/(?:iframe-)?(?!embed-)([a-z0-9]{12})(?:-\d+x\d+)?(?:\.html)?\/?$/i, '/embed-$1.html'],
   // StreamWish y sus dominios espejo (embedwish, hlswish, wishfast, playerwish, swdyu…): /f/ID, /d/ID, /v/ID o /ID → /e/ID
   [/(^|\.)([\w-]*wish[\w-]*|swdyu|swhoi|jwplayerhls|cdnwish)\./i, /^\/(?:f\/|d\/|v\/|download\/)?(?!e\/)([a-z0-9]{8,16})\/?$/i, '/e/$1'],
   [/(^|\.)(vidhide|vidhidepro|vidhidevip)\./i, /^\/(?:v|file|d)\/([\w-]+)/, '/embed/$1'],
   [/(^|\.)(voe|voe-unblock)\./i, /^\/(?!e\/)([\w-]{8,})$/, '/e/$1'],
 ];
 // Servidores desactivados: sus enlaces no se guardan ni se reproducen
-const DISABLED = /(^|\.)(streamtape|strtape|stape|streamta|tapecontent|tapeadsenjoyer|watchadsontape)\./i;
+const DISABLED = /^$/; // ninguno: todos los servidores están activos
 const isDisabled = (href) => { try { return DISABLED.test(new URL(href).hostname); } catch { return false; } };
 
 function toEmbed(href) {
@@ -51,7 +57,7 @@ function cleanPlayers(list) {
     else if (!/^[a-z][\w+.-]*:/i.test(url) && /^[\w-]+(\.[\w-]+)+(\/|$)/.test(url)) url = 'https://' + url;
     let u; try { u = new URL(url); } catch { continue; }
     if (!/^https?:$/.test(u.protocol)) continue;
-    if (isDisabled(u.href)) continue; // Streamtape desactivado
+    if (isDisabled(u.href)) continue;
     const name = String((p && p.name) || '').trim().slice(0, 40) || u.hostname.replace(/^www\./, '');
     out.push({ name, url: toEmbed(u.href) });
     if (out.length >= 10) break;
