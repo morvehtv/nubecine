@@ -34,6 +34,16 @@ const isDisabled = (href) => { try { return DISABLED.test(new URL(href).hostname
 function toEmbed(href) {
   let u; try { u = new URL(href); } catch { return href; }
   for (const [host, re, to] of EMBED_RULES) if (host.test(u.hostname) && re.test(u.pathname)) { u.pathname = u.pathname.replace(re, to); break; }
+  // Cloudflare Stream (vídeos propios): cualquier enlace del vídeo → su reproductor (/UID/iframe), color verde y carga rápida
+  if (/(^|\.)(cloudflarestream\.com|videodelivery\.net)$/i.test(u.hostname)) {
+    const m = u.pathname.match(/^\/([0-9a-f]{32})(\/|$)/i);
+    if (m) {
+      const host = /videodelivery\.net$/i.test(u.hostname) ? 'iframe.videodelivery.net' : u.hostname;
+      const out = new URL(`https://${host}/${m[1]}` + (/cloudflarestream\.com$/i.test(host) ? '/iframe' : ''));
+      out.searchParams.set('preload', 'auto'); out.searchParams.set('primaryColor', '#52B54B'); out.searchParams.set('letterboxColor', 'transparent');
+      return out.href;
+    }
+  }
   // UnLimPlay: empezar siempre en castellano (su reproductor lo admite con ?ulp_lang=español)
   if (/(^|\.)unlimplay\./i.test(u.hostname)) u.searchParams.set('ulp_lang', 'español');
   // StreamTube (API oficial por id de TMDB): castellano, arranque automático, sin ficha y con nuestro color
