@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -19,13 +20,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
@@ -36,6 +41,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlin.math.max
@@ -187,6 +194,58 @@ class MainActivity : AppCompatActivity() {
             })();
         """.trimIndent()
 
+        /**
+         * Arreglo de la pantalla negra.
+         * El tema de la web (hello-movieengine) oculta todo el contenido con
+         * opacity:0 (#page, filas .hme-reveal, tarjetas, slider) y depende de
+         * animaciones y de requestAnimationFrame/IntersectionObserver para
+         * mostrarlo. Dentro de un WebView (sobre todo en TV Box) eso puede no
+         * ejecutarse y la página se queda en negro. Este script quita la clase
+         * que activa esas animaciones y fuerza que todo sea visible.
+         * Sin símbolo de dólar (plantillas de Kotlin).
+         */
+        private val APP_FIX_JS = """
+            (function () {
+              var CSS =
+                'html,body{background:#0A0A0A !important;}' +
+                '#page{opacity:1 !important;transition:none !important;}' +
+                '.hme-reveal{opacity:1 !important;transform:none !important;transition:none !important;}' +
+                '.movie-engine-items-grid>.movie-engine-movie-card{opacity:1 !important;animation:none !important;}';
+              function addStyle() {
+                if (document.getElementById('morveh-app-fix')) return;
+                var s = document.createElement('style');
+                s.id = 'morveh-app-fix';
+                s.textContent = CSS;
+                (document.head || document.documentElement).appendChild(s);
+              }
+              function fix() {
+                var d = document.documentElement;
+                if (!d) return;
+                d.classList.remove('hello-movieengine-motion-on');
+                d.classList.add('hmestyle-ready');
+                addStyle();
+              }
+              fix();
+              if (!window.__morvehFix) {
+                window.__morvehFix = true;
+                document.addEventListener('DOMContentLoaded', fix);
+                window.addEventListener('load', fix);
+                try {
+                  new MutationObserver(function () {
+                    if (document.documentElement.classList.contains('hello-movieengine-motion-on')) fix();
+                  }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+                } catch (e) {}
+              }
+            })();
+        """.trimIndent()
+
+        /** Detecta si la página terminó sin mostrar nada (sirve para diagnosticar). */
+        private const val BLANK_CHECK_JS =
+            "(function(){var b=document.body;if(!b)return 'empty';" +
+            "var t=(b.innerText||'').trim().length;" +
+            "var m=document.querySelectorAll('img,video,iframe,canvas').length;" +
+            "return (t===0&&m===0)?'empty':'ok';})();"
+
         /** Play/Pausa del mando sobre el primer vídeo de la página. */
         private const val MEDIA_TOGGLE_JS =
             "(function(){var v=document.querySelector('video');if(v){if(v.paused){v.play();}else{v.pause();}}})();"
@@ -199,6 +258,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressBar: LinearProgressIndicator
     private lateinit var errorView: View
     private lateinit var retryButton: MaterialButton
+    private lateinit var errorMessage: TextView
 
     // Estado de pantalla completa
     private var customView: View? = null
@@ -209,6 +269,9 @@ class MainActivity : AppCompatActivity() {
     // Estado de carga / error
     private var mainFrameError = false
     private var failedUrl: String? = null
+
+    /** true si el motor del WebView se ha caído y la pantalla se está recreando. */
+    private var webViewGone = false
 
     /** true en Android TV, Google TV y TV Box (sin pantalla táctil). */
     private var isTv = false
@@ -303,11 +366,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        if (!webViewGone) webView.saveState(outState)
     }
 
     override fun onResume() {
         super.onResume()
+        if (webViewGone) return
         webView.onResume()
         webView.resumeTimers()
     }
@@ -315,6 +379,10 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         // Guarda las cookies en disco para que la sesión siga iniciada.
         CookieManager.getInstance().flush()
+        if (webViewGone) {
+            super.onPause()
+            return
+        }
         webView.onPause()
         webView.pauseTimers()
         super.onPause()
@@ -322,6 +390,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (customView != null) hideCustomView()
+        if (webViewGone) {
+            super.onDestroy()
+            return
+        }
         webView.apply {
             stopLoading()
             (parent as? ViewGroup)?.removeView(this)
@@ -342,6 +414,7 @@ class MainActivity : AppCompatActivity() {
         progressBar = findViewById(R.id.progressBar)
         errorView = findViewById(R.id.errorView)
         retryButton = findViewById(R.id.retryButton)
+        errorMessage = findViewById(R.id.errorMessage)
     }
 
     /** Aplica el padding de barras del sistema, notch y teclado al contenido. */
@@ -405,6 +478,20 @@ class MainActivity : AppCompatActivity() {
 
         webView.webViewClient = MorvehWebViewClient()
         webView.webChromeClient = MorvehChromeClient()
+
+        // El arreglo de la pantalla negra se inyecta antes de que la web pinte nada
+        // (si el WebView del dispositivo lo permite; si no, se aplica al cargar).
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    APP_FIX_JS,
+                    setOf("https://morvehtv.es", "https://*.morvehtv.es", "https://morvehtv.com", "https://*.morvehtv.com")
+                )
+            } catch (e: Exception) {
+                // Se aplicará en onPageCommitVisible / onPageFinished
+            }
+        }
     }
 
     /**
@@ -520,7 +607,12 @@ class MainActivity : AppCompatActivity() {
     // Estados de carga / error
     // ---------------------------------------------------------------------
 
-    private fun showError() {
+    private fun showError(detail: String? = null) {
+        errorMessage.text = buildString {
+            append("No se ha podido cargar MorvehTV.\nComprueba tu conexión a internet e inténtalo de nuevo.")
+            if (!detail.isNullOrBlank()) append("\n\n").append(detail)
+            append("\n\nWebView ").append(webViewVersion())
+        }
         progressBar.isVisible = false
         webView.visibility = View.INVISIBLE
         errorView.isVisible = true
@@ -547,6 +639,21 @@ class MainActivity : AppCompatActivity() {
             ?: webView.url?.takeIf { it.startsWith("http") }
             ?: HOME_URL
         webView.loadUrl(url)
+    }
+
+    private fun webViewVersion(): String {
+        return try {
+            WebViewCompat.getCurrentWebViewPackage(this)?.versionName ?: "desconocido"
+        } catch (e: Exception) {
+            "desconocido"
+        }
+    }
+
+    private fun applyPageFix(view: WebView) {
+        val host = view.url?.let { Uri.parse(it) }
+        if (host != null && isInternalHost(host)) {
+            view.evaluateJavascript(APP_FIX_JS, null)
+        }
     }
 
     private fun isOnline(): Boolean {
@@ -652,15 +759,67 @@ class MainActivity : AppCompatActivity() {
             progressBar.isVisible = true
         }
 
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            super.onPageCommitVisible(view, url)
+            applyPageFix(view)
+        }
+
         override fun onPageFinished(view: WebView, url: String?) {
             super.onPageFinished(view, url)
             progressBar.isVisible = false
             if (!mainFrameError) {
                 failedUrl = null
                 showContent()
+                applyPageFix(view)
                 if (isTv) view.evaluateJavascript(TV_NAVIGATION_JS, null)
+
+                // Diagnóstico: si a los 8 s la página sigue vacía, se avisa con detalles.
+                val loadedUrl = url
+                view.postDelayed({
+                    if (isDestroyed || mainFrameError || view.url != loadedUrl) return@postDelayed
+                    view.evaluateJavascript(BLANK_CHECK_JS) { result ->
+                        if (result?.contains("empty") == true && view.url == loadedUrl) {
+                            failedUrl = loadedUrl
+                            showError("La página se ha cargado pero no muestra contenido.")
+                        }
+                    }
+                }, 8000)
             }
             CookieManager.getInstance().flush()
+        }
+
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            // Nunca se ignora un certificado inválido: se cancela y se informa.
+            // Sin esto, el WebView se queda en negro sin avisar (típico en TV Box antiguos).
+            handler.cancel()
+            if (error.url == null || Uri.parse(error.url).host == Uri.parse(view.url ?: HOME_URL).host) {
+                mainFrameError = true
+                failedUrl = error.url ?: HOME_URL
+                showError("Error de certificado SSL (código ${error.primaryError}). Revisa que la fecha y hora del dispositivo sean correctas.")
+            }
+        }
+
+        override fun onReceivedHttpError(
+            view: WebView,
+            request: WebResourceRequest,
+            errorResponse: WebResourceResponse
+        ) {
+            super.onReceivedHttpError(view, request, errorResponse)
+            if (request.isForMainFrame && errorResponse.statusCode >= 500) {
+                mainFrameError = true
+                failedUrl = request.url.toString()
+                showError("El servidor respondió con error ${errorResponse.statusCode}.")
+            }
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            // El motor del WebView se ha cerrado (falta de memoria en TV Box): se reinicia la pantalla
+            // en vez de dejarla en negro o cerrar la app.
+            webViewGone = true
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+            recreate()
+            return true
         }
 
         override fun onReceivedError(
@@ -673,7 +832,7 @@ class MainActivity : AppCompatActivity() {
             if (request.isForMainFrame) {
                 mainFrameError = true
                 failedUrl = request.url.toString()
-                showError()
+                showError("Error ${error.errorCode}: ${error.description}")
             }
         }
     }
