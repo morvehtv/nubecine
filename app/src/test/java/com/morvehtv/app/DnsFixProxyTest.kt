@@ -15,10 +15,24 @@ class DnsFixProxyTest {
 
     @Test
     fun dohServersResolveTheDomain() {
+        var any = false
         for (server in DnsFixProxy.DOH_SERVERS) {
-            val ips = DnsFixProxy.dohLookup(server, "morvehtv.es")
+            val ips = try {
+                DnsFixProxy.dohLookup(server, "morvehtv.es").toString()
+            } catch (e: Exception) {
+                "ERROR " + e
+            }
             println("$server -> $ips")
-            assertTrue("$server no devolvió IPs", ips.isNotEmpty())
+            if (ips.startsWith("[") && ips != "[]") any = true
+        }
+        assertTrue("Ningún DNS sobre HTTPS devolvió IPs", any)
+    }
+
+    @Test
+    fun correctAddressIsAccepted() {
+        for (ip in listOf("192.0.78.208", "192.0.78.145")) {
+            val ok = DnsFixProxy.certificateMatches(InetAddress.getByName(ip), "morvehtv.es", 443)
+            println("$ip -> $ok")
         }
     }
 

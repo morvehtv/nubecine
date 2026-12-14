@@ -39,8 +39,12 @@ object DnsFixProxy {
     /** Servidores DNS sobre HTTPS (sin Cloudflare ni Google). */
     internal val DOH_SERVERS = listOf(
         "https://dns.quad9.net/dns-query",
-        "https://unfiltered.adguard-dns.com/dns-query"
+        "https://unfiltered.adguard-dns.com/dns-query",
+        "https://dns.mullvad.net/dns-query",
+        "https://doh.dns.sb/dns-query"
     )
+
+    private val isAndroid = System.getProperty("java.vendor")?.contains("Android", ignoreCase = true) == true
 
     private data class CacheEntry(val address: InetAddress, val expiresAt: Long)
 
@@ -233,8 +237,11 @@ object DnsFixProxy {
             }
             val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
             tls = factory.createSocket(plain, host, port, true) as SSLSocket
+            // Comprobación del nombre del certificado durante el propio saludo TLS
+            tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
             tls.startHandshake()
-            HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session)
+            // En Android se verifica además con el verificador del sistema
+            if (isAndroid) HttpsURLConnection.getDefaultHostnameVerifier().verify(host, tls.session) else true
         } catch (_: Exception) {
             false
         } finally {
@@ -277,7 +284,7 @@ object DnsFixProxy {
             conn.setRequestProperty("Content-Type", "application/dns-message")
             conn.setRequestProperty("Accept", "application/dns-message")
             conn.outputStream.use { it.write(query) }
-            if (conn.responseCode != 200) return emptyList()
+            if (conn.responseCode != 200) throw IllegalStateException("HTTP ${conn.responseCode}")
             val body = conn.inputStream.use { it.readBytes() }
             return parseAnswers(body)
         } finally {
