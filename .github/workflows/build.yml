@@ -56,6 +56,6 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk apk/MorvehTV.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apk/MorvehTV.apk
+          git add -f apk/MorvehTV.apk
           git commit -m "APK compilado [skip ci]" || echo "Sin cambios"
           git push
