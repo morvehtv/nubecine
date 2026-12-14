@@ -39,6 +39,12 @@ jobs:
       - name: Dar permisos de ejecución a gradlew
         run: chmod +x gradlew
 
+      - name: Probar el arreglo de DNS (red real)
+        run: ./gradlew testDebugUnitTest --stacktrace -i | grep -E "dns-query ->|Test|FAILED|PASSED" || true
+
+      - name: Comprobar que las pruebas pasaron
+        run: ./gradlew testDebugUnitTest
+
       - name: Compilar APK debug
         run: ./gradlew assembleDebug --stacktrace
 

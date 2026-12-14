@@ -41,6 +41,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
+import androidx.core.content.ContextCompat
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.google.android.material.button.MaterialButton
@@ -306,11 +309,57 @@ class MainActivity : AppCompatActivity() {
 
         retryButton.setOnClickListener { retry() }
 
-        // Carga directa de la web, sin páginas HTML locales intermedias.
-        if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
-            webView.loadUrl(HOME_URL)
+        // Primero se activa el arreglo de DNS y después se carga la web directamente
+        // (sin páginas HTML locales intermedias).
+        setupDnsFix {
+            if (isDestroyed) return@setupDnsFix
+            if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
+                webView.loadUrl(HOME_URL)
+            }
         }
         webView.requestFocus()
+    }
+
+    /**
+     * Hace que el WebView llegue a los dominios de MorvehTV a través de [DnsFixProxy],
+     * que elige la IP con el certificado correcto aunque el DNS del operador
+     * devuelva una dirección antigua. El resto de webs van por la conexión normal.
+     */
+    private fun setupDnsFix(onReady: () -> Unit) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            onReady()
+            return
+        }
+        try {
+            val port = DnsFixProxy.start()
+            val builder = ProxyConfig.Builder()
+                .addProxyRule("127.0.0.1:$port")
+
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) {
+                // Lista invertida: SOLO estos dominios pasan por el proxy.
+                builder.setReverseBypassEnabled(true)
+                INTERNAL_DOMAINS.forEach { domain ->
+                    builder.addBypassRule(domain)
+                    builder.addBypassRule("*.$domain")
+                }
+            }
+
+            var done = false
+            val finish = {
+                if (!done) {
+                    done = true
+                    onReady()
+                }
+            }
+            ProxyController.getInstance().setProxyOverride(
+                builder.build(),
+                ContextCompat.getMainExecutor(this)
+            ) { finish() }
+            // Por si el callback no llegara nunca, se carga igualmente a los 3 s.
+            webView.postDelayed({ finish() }, 3000)
+        } catch (e: Exception) {
+            onReady()
+        }
     }
 
     private fun detectTv(): Boolean {
@@ -641,6 +690,18 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(url)
     }
 
+    private fun sslErrorText(code: Int): String = when (code) {
+        SslError.SSL_NOTYETVALID, SslError.SSL_EXPIRED, SslError.SSL_DATE_INVALID ->
+            "Error de certificado SSL (código $code): la fecha u hora del dispositivo no es correcta. " +
+                "Activa \"Fecha y hora automáticas\" en Ajustes → Sistema → Fecha y hora."
+        SslError.SSL_IDMISMATCH ->
+            "Error de certificado SSL (código $code): la conexión llega a un servidor que no es el de MorvehTV. " +
+                "Suele pasar cuando el DNS de la red tiene una dirección antigua del dominio."
+        SslError.SSL_UNTRUSTED ->
+            "Error de certificado SSL (código $code): el dispositivo no reconoce el certificado de la web."
+        else -> "Error de certificado SSL (código $code)."
+    }
+
     private fun webViewVersion(): String {
         return try {
             WebViewCompat.getCurrentWebViewPackage(this)?.versionName ?: "desconocido"
@@ -795,7 +856,7 @@ class MainActivity : AppCompatActivity() {
             if (error.url == null || Uri.parse(error.url).host == Uri.parse(view.url ?: HOME_URL).host) {
                 mainFrameError = true
                 failedUrl = error.url ?: HOME_URL
-                showError("Error de certificado SSL (código ${error.primaryError}). Revisa que la fecha y hora del dispositivo sean correctas.")
+                showError(sslErrorText(error.primaryError))
             }
         }
 

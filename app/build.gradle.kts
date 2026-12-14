@@ -50,4 +50,6 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     // Inyección del arreglo antes de pintar la página + versión del WebView
     implementation("androidx.webkit:webkit:1.12.1")
+
+    testImplementation("junit:junit:4.13.2")
 }
