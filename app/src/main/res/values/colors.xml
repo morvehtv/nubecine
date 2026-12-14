@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="morveh_background">#0A0A0A</color>
+    <!-- Color de la barra de progreso y del botón Reintentar: cámbialo por el de tu marca -->
+    <color name="morveh_accent">#E50914</color>
+    <color name="morveh_text">#FFFFFF</color>
+    <color name="morveh_text_secondary">#A0A0A0</color>
+</resources>

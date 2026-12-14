@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    rootLayout: ocupa toda la ventana (edge-to-edge) con fondo #0A0A0A, por eso
+    las zonas de barra de estado y de navegación siempre se ven oscuras.
+    contentContainer: recibe el padding de los insets del sistema.
+    fullscreenContainer: sin padding, para el vídeo HTML5 a pantalla completa.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/rootLayout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/morveh_background"
+    tools:context=".MainActivity">
+
+    <FrameLayout
+        android:id="@+id/contentContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/morveh_background">
+
+        <WebView
+            android:id="@+id/webView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/morveh_background"
+            android:overScrollMode="never" />
+
+        <!-- Barra de progreso fina en la parte superior -->
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/progressBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:indeterminate="false"
+            android:max="100"
+            android:visibility="gone"
+            app:indicatorColor="@color/morveh_accent"
+            app:trackColor="@android:color/transparent"
+            app:trackCornerRadius="0dp"
+            app:trackThickness="3dp" />
+
+        <!-- Pantalla de error personalizada -->
+        <LinearLayout
+            android:id="@+id/errorView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/morveh_background"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="32dp"
+            android:visibility="gone"
+            tools:ignore="HardcodedText">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="Sin conexión"
+                android:textColor="@color/morveh_text"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/errorMessage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:lineSpacingExtra="4dp"
+                android:text="No se ha podido cargar MorvehTV.\nComprueba tu conexión a internet e inténtalo de nuevo."
+                android:textColor="@color/morveh_text_secondary"
+                android:textSize="15sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/retryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:minWidth="160dp"
+                android:paddingVertical="12dp"
+                android:text="Reintentar"
+                android:textAllCaps="false"
+                android:textColor="@color/morveh_text"
+                android:textSize="16sp"
+                app:backgroundTint="@color/morveh_accent"
+                app:cornerRadius="24dp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- Contenedor del vídeo en pantalla completa -->
+    <FrameLayout
+        android:id="@+id/fullscreenContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/black"
+        android:visibility="gone" />
+
+</FrameLayout>
