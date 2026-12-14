@@ -24,7 +24,7 @@ import javax.net.ssl.SSLSocketFactory
  * el de morvehtv.es → error SSL "código 2" y pantalla sin contenido.
  *
  * Qué hace:
- *  1. Reúne IPs candidatas del dominio desde varios DNS: Quad9 y AdGuard
+ *  1. Reúne IPs candidatas del dominio desde varios DNS: AdGuard y DNS.SB
  *     (DNS sobre HTTPS, que el operador no puede interceptar) y el DNS del sistema.
  *  2. Para HTTPS, prueba cada IP con una conexión TLS y se queda con la primera
  *     cuyo certificado SÍ corresponde al dominio. Las IPs antiguas se descartan solas.
@@ -38,9 +38,7 @@ object DnsFixProxy {
 
     /** Servidores DNS sobre HTTPS (sin Cloudflare ni Google). */
     internal val DOH_SERVERS = listOf(
-        "https://dns.quad9.net/dns-query",
         "https://unfiltered.adguard-dns.com/dns-query",
-        "https://dns.mullvad.net/dns-query",
         "https://doh.dns.sb/dns-query"
     )
 
@@ -278,8 +276,8 @@ object DnsFixProxy {
         val conn = URL(server).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
-            conn.connectTimeout = TAG_TIMEOUT_MS
-            conn.readTimeout = TAG_TIMEOUT_MS
+            conn.connectTimeout = 4000
+            conn.readTimeout = 4000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/dns-message")
             conn.setRequestProperty("Accept", "application/dns-message")
