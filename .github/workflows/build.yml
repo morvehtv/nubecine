@@ -22,9 +22,11 @@ jobs:
 
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
 
       - name: Instalar plataforma y build-tools de Android 35
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+        run: yes | sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Configurar Gradle (con caché y validación del wrapper)
         uses: gradle/actions/setup-gradle@v4
